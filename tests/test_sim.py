@@ -36,6 +36,17 @@ PAUSE_TITLE = (m.PAUSE_TITLE_BTN[0] + 10, m.PAUSE_TITLE_BTN[1] + 10)
 SOUND_BTN = (m.SOUND_BTN[0] + 7, m.SOUND_BTN[1] + 7)
 PAUSE_BTN = (m.PAUSE_BTN[0] + 7, m.PAUSE_BTN[1] + 7)
 TITLE_SOUND = (m.TITLE_SOUND_BTN[0] + 7, m.TITLE_SOUND_BTN[1] + 7)
+TITLE_CAPSULE = (m.TITLE_CAPSULE_BTN[0] + 10, m.TITLE_CAPSULE_BTN[1] + 10)
+BOOST_OPEN = (m.BOOST_BTN[0] + 10, m.BOOST_BTN[1] + 7)
+BOOST_POWER = (m.BOOST_POWER_BTN[0] + 10, m.BOOST_POWER_BTN[1] + 10)
+BOOST_GUARD = (m.BOOST_GUARD_BTN[0] + 10, m.BOOST_GUARD_BTN[1] + 10)
+BOOST_CLOSE = (m.BOOST_CLOSE_BTN[0] + 10, m.BOOST_CLOSE_BTN[1] + 10)
+CAPSULE_DRAW = (m.CAPSULE_DRAW_BTN[0] + 10, m.CAPSULE_DRAW_BTN[1] + 10)
+CAPSULE_BACK = (m.CAPSULE_BACK_BTN[0] + 10, m.CAPSULE_BACK_BTN[1] + 10)
+CAPSULE_TILES = []
+for _i in range(len(m.HATS) - 1):
+    _r = m.capsule_tile_rect(_i)
+    CAPSULE_TILES.append((_r[0] + _r[2] // 2, _r[1] + _r[3] // 2))
 FIELD_CLICK = (90, 120)
 
 
@@ -690,7 +701,11 @@ class PhysicsTests(Base):
                 xs.append(g.balls[0].x)
             self.assertEqual(g.balls, [])
             self.assertGreater(len(g.dig), 40)      # rolls across, not a straight column
-            self.assertGreater(max(xs) - min(xs), 60)  # bounced back into the field
+            # bounced back in from the wall instead of sliding down along it
+            if x0 == 18:
+                self.assertGreater(max(xs), 48)
+            else:
+                self.assertLess(min(xs), 132)
 
     def test_ball_digs_and_only_fully_dug_treasures_are_found(self):
         g = self.start_play()
@@ -1357,7 +1372,7 @@ class FontAndAssetTests(unittest.TestCase):
         for s in ("ほるほる", "トレジャー", "スタート", "あそびかた", "わかった！",
                   "つづける", "ひとやすみ", "ステージクリア！", "とる！",
                   "だいせいこう！", "あたり！", "おしい！", "おしまい！",
-                  "おたからゲット！"):
+                  "おたからゲット！", "カプセル", "ブースト"):
             for ch in s:
                 self.assertIn(ch, m.BIG_GLYPHS, ch)
 
@@ -1595,6 +1610,283 @@ class BotBalanceTests(Base):
         self.assertGreater(len(g.dig), 0)
         self.assertGreaterEqual(g.stats["balls"], 1)
 # ---------------------------------------------------------------------------
+class BoostTests(Base):
+    def test_buy_power_boost_and_consume_on_next_ball(self):
+        g = self.start_play()
+        g.magma = ()
+        g.medals = 20
+        self.click(BOOST_OPEN)
+        self.assertEqual(g.screen, "boost")
+        self.click(BOOST_POWER)
+        self.assertEqual(g.medals, 20 - m.BOOST_POWER_COST)
+        self.assertTrue(g.boost_power)
+        self.assertEqual(g._hint(), ("パワーボール セット！", m.MINT))
+        # cannot arm the same boost twice
+        self.click(BOOST_POWER)
+        self.assertEqual(g.medals, 20 - m.BOOST_POWER_COST)
+        # the field is frozen while the boost shop is open
+        self.click((90, 120))
+        self.assertEqual(g.balls, [])
+        self.assertEqual(g.stats["balls"], 0)
+        self.click(BOOST_CLOSE)
+        self.assertEqual(g.screen, "play")
+        self.assertTrue(g.drop_ball(90))
+        self.assertEqual(g.medals, 20 - m.BOOST_POWER_COST - 1)
+        self.assertTrue(g.balls[0].power)
+        self.assertFalse(g.boost_power)
+        self.assertIsNone(g._boost_hint())
+        self.assertTrue(self.wait_balls_done())
+        self.assertTrue(g.drop_ball(90))
+        self.assertFalse(g.balls[0].power)             # only that one ball
+
+    def test_guard_boost_saves_pot_in_magma(self):
+        g = self.start_play()
+        g.medals = 20
+        self.assertTrue(g.buy_boost("guard"))
+        self.assertEqual(g.medals, 20 - m.BOOST_GUARD_COST)
+        g.pot = 7
+        self.assertTrue(g.drop_ball(90))
+        b = g.balls[0]
+        self.assertTrue(b.guard)
+        self.assertFalse(g.boost_guard)
+        g._capture_ball(b, g.magma[0])
+        self.assertEqual(b.state, "normal")            # safe landing, no grace
+        self.assertTrue(self.wait_balls_done())
+        self.assertEqual(g.pot, 7)
+        self.assertEqual(g.stats["lost"], 0)
+        self.assertEqual(g.clear_t, 0.0)
+        self.assertEqual(g.balls, [])
+        g.magma = ()
+        self.assertTrue(g.drop_ball(90))
+        self.assertFalse(g.balls[0].guard)
+
+    def test_both_boosts_insufficient_medals_and_hints(self):
+        g = self.start_play()
+        g.medals = m.BOOST_POWER_COST + m.BOOST_GUARD_COST
+        self.click(BOOST_OPEN)
+        self.click(BOOST_GUARD)
+        self.click(BOOST_POWER)
+        self.assertEqual(g.medals, 0)
+        self.assertTrue(g.boost_power and g.boost_guard)
+        self.assertEqual(g._hint(), ("パワー＋ガード セット！", m.MINT))
+        self.assertFalse(g.buy_boost("guard"))         # already armed
+        self.assertEqual(g.medals, 0)
+        g.boost_power = g.boost_guard = False
+        g.medals = m.BOOST_POWER_COST - 1
+        self.assertFalse(g.buy_boost("power"))
+        self.assertFalse(g.boost_power)
+        self.assertEqual(g.medals, m.BOOST_POWER_COST - 1)
+        self.assertGreater(g.deny_flash, 0.0)
+        g.medals = 0
+        self.assertEqual(g._hint(), ("おこづかい まってね", m.CREAM))
+
+    def test_power_ball_digs_more_than_normal(self):
+        def dug(power):
+            g = m.Game(save=False, audio=False, rng=random.Random(5))
+            g.tutorial_seen = True
+            g.screen = "play"
+            g.magma = ()
+            g.medals = 20
+            if power:
+                g.boost_power = True
+            g.drop_ball(90)
+            for _ in range(900):
+                g.update(DT, Inp())
+                if not g.balls:
+                    break
+            return len(g.dig)
+        normal, power = dug(False), dug(True)
+        self.assertGreater(power, normal * 1.25)
+
+    def test_boost_waits_for_its_ball_even_across_a_stage_change(self):
+        g = self.start_play()
+        g.medals = 20
+        self.assertTrue(g.buy_boost("power"))
+        g.pot = 3
+        g.collect()
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.stage, 2)
+        self.assertTrue(g.boost_power)                 # not wasted by cashing out
+        g.magma = ()
+        self.assertTrue(g.drop_ball(90))
+        self.assertTrue(g.balls[0].power)
+        self.assertFalse(g.boost_power)
+
+    def test_boost_panel_opens_and_closes(self):
+        g = self.start_play()
+        self.click(BOOST_OPEN)
+        self.assertEqual(g.screen, "boost")
+        g.update(DT, Inp(confirm=True))
+        self.assertEqual(g.screen, "play")             # confirm only closes the shop
+        self.assertEqual(g.balls, [])
+        self.click(BOOST_OPEN)
+        g.update(DT, Inp(cancel=True))
+        self.assertEqual(g.screen, "play")
+        g.clear_t = 1.0
+        self.click(BOOST_OPEN)
+        self.assertEqual(g.screen, "play")             # banner blocks the shop
+        g.clear_t = 0.0
+        g.to_title()
+        self.assertFalse(g.boost_power or g.boost_guard)
+
+    def test_boost_drawing_smoke(self):
+        g = self.start_play()
+        g.medals = 20
+        self.assertTrue(g.buy_boost("power"))
+        self.assertTrue(g.buy_boost("guard"))
+        self.click(BOOST_OPEN)
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 40)
+        self.click(BOOST_CLOSE)
+        g.magma = ()
+        g.drop_ball(90)
+        self.tick(5)
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 40)
+
+    def test_boost_constants(self):
+        self.assertEqual(m.BOOST_POWER_COST, 5)
+        self.assertEqual(m.BOOST_GUARD_COST, 3)
+        self.assertGreater(m.BOOST_DIG_RADIUS, m.DIG_RADIUS)
+        self.assertLess(m.BOOST_BTN[0] + m.BOOST_BTN[2], m.WIDTH)
+        for r in (m.BOOST_POWER_BTN, m.BOOST_GUARD_BTN, m.BOOST_CLOSE_BTN):
+            self.assertGreaterEqual(r[0], 0)
+            self.assertLessEqual(r[0] + r[2], m.WIDTH)
+            self.assertLessEqual(r[1] + r[3], m.HEIGHT)
+
+
+class CapsuleTests(Base):
+    def test_title_capsule_button_opens_and_back_returns(self):
+        g = self.g
+        self.assertEqual(g.screen, "title")
+        self.click(TITLE_CAPSULE)
+        self.assertEqual(g.screen, "capsule")
+        self.assertEqual(g.stage, 1)                   # did not start the game
+        self.assertEqual(g.medals, m.START_MEDALS)
+        self.click(CAPSULE_BACK)
+        self.assertEqual(g.screen, "title")
+        self.click(TITLE_CAPSULE)
+        g.update(DT, Inp(cancel=True))
+        self.assertEqual(g.screen, "title")
+
+    def test_draw_capsule_costs_medals_and_gives_new_hat(self):
+        g = self.g
+        g.medals = 25
+        g.open_capsule()
+        self.click(CAPSULE_DRAW)
+        prize = g.hat
+        self.assertIn(prize, range(1, len(m.HATS)))
+        self.assertEqual(g.medals, 15)
+        self.assertEqual(g.hats, {prize})
+        self.assertEqual(g.capsule_msg["text"], m.HATS[prize][1] + " ゲット！")
+        p2 = g.draw_capsule()
+        self.assertNotEqual(prize, p2)
+        self.assertEqual(g.medals, 5)
+        self.assertIsNone(g.draw_capsule())
+        self.assertEqual(g.medals, 5)
+        self.assertIn("たりない", g.capsule_msg["text"])
+        self.assertEqual(len(g.hats), 2)
+
+    def test_collect_all_hats_then_complete_no_charge(self):
+        g = self.g
+        g.medals = m.CAPSULE_COST * (len(m.HATS) - 1) + 5
+        g.open_capsule()
+        got = [g.draw_capsule() for _ in range(len(m.HATS) - 1)]
+        self.assertEqual(sorted(got), list(range(1, len(m.HATS))))
+        self.assertEqual(g.hats, set(range(1, len(m.HATS))))
+        self.assertEqual(g.medals, 5)
+        self.assertIsNone(g.draw_capsule())
+        self.assertEqual(g.medals, 5)                  # complete: never charges
+        self.assertIn("ぜんぶ", g.capsule_msg["text"])
+        self.assertEqual(g.capsule_left(), [])
+
+    def test_equip_owned_hat_and_toggle_off(self):
+        g = self.g
+        g.medals = 100
+        g.open_capsule()
+        h1 = g.draw_capsule()
+        h2 = g.draw_capsule()
+        self.assertEqual(g.hat, h2)
+        self.click(CAPSULE_TILES[h1 - 1])
+        self.assertEqual(g.hat, h1)
+        self.click(CAPSULE_TILES[h1 - 1])              # tap again -> take it off
+        self.assertEqual(g.hat, 0)
+        unowned = next(i for i in range(1, len(m.HATS)) if i not in g.hats)
+        self.click(CAPSULE_TILES[unowned - 1])
+        self.assertEqual(g.hat, 0)
+        self.assertIn("もってない", g.capsule_msg["text"])
+        self.click(CAPSULE_TILES[h2 - 1])
+        self.assertEqual(g.hat, h2)
+
+    def test_hats_and_equipped_hat_save_roundtrip(self):
+        g = self.g
+        g.hats = {1, 3, 5}
+        g.hat = 3
+        g.medals = 42
+        data = g.save_data()
+        self.assertEqual(data["hats"], [1, 3, 5])
+        self.assertEqual(data["hat"], 3)
+        h = m.Game(save=False, saved=data, audio=False, rng=random.Random(2))
+        self.assertEqual(h.hats, {1, 3, 5})
+        self.assertEqual(h.hat, 3)
+        self.assertEqual(h.medals, 42)
+
+    def test_old_and_bad_saves_sanitise_hats(self):
+        old = {"v": 1, "medals": 55, "stage": 2}
+        g = m.Game(save=False, saved=old, audio=False, rng=random.Random(1))
+        self.assertEqual(g.hats, set())
+        self.assertEqual(g.hat, 0)
+        g = m.Game(save=False, saved={"hats": [1, 1, 99, -2, "x", 3], "hat": 5},
+                   audio=False, rng=random.Random(1))
+        self.assertEqual(g.hats, {1, 3})
+        self.assertEqual(g.hat, 0)                     # 5 is not owned -> no hat
+        g = m.Game(save=False, saved={"hats": [2], "hat": 2},
+                   audio=False, rng=random.Random(1))
+        self.assertEqual(g.hat, 2)
+        g = m.Game(save=False, saved={"hats": "bad", "hat": "x"},
+                   audio=False, rng=random.Random(1))
+        self.assertEqual(g.hats, set())
+        self.assertEqual(g.hat, 0)
+
+    def test_capsule_drawing_smoke_with_and_without_hats(self):
+        g = self.g
+        g.open_capsule()
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 60)
+        g.medals = 100
+        for _ in range(2):
+            g.draw_capsule()
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 60)
+        # the equipped hat shows on the title, play and pause screens
+        g.close_capsule()
+        g.draw()
+        g.tutorial_seen = True
+        g.start_game()
+        g.magma = ()
+        g.drop_ball(90)
+        self.tick(5)
+        g.draw()
+        g.pause()
+        g.draw()
+
+    def test_capsule_tiles_are_inside_the_screen(self):
+        self.assertEqual(len(m.HATS), 7)               # none + 6 hats
+        rects = [m.capsule_tile_rect(i) for i in range(len(m.HATS) - 1)]
+        for r in rects:
+            self.assertGreaterEqual(r[0], 0)
+            self.assertLessEqual(r[0] + r[2], m.WIDTH)
+            self.assertLessEqual(r[1] + r[3], m.HEIGHT)
+        # no overlaps
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                self.assertFalse(a[0] < b[0] + b[2] and b[0] < a[0] + a[2]
+                                 and a[1] < b[1] + b[3] and b[1] < a[1] + a[3])
+
 
 def clear_layer(g):
     """Dig up every treasure of the current layer (does not bank the pot)."""

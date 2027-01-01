@@ -88,11 +88,25 @@ HUD_POT = (55, 3, 50, 16)
 SOUND_BTN = (147, 4, 14, 14)
 PAUSE_BTN = (163, 4, 14, 14)
 COLLECT_BTN = (10, 285, 160, 30)
+BOOST_BTN = (140, 271, 36, 15)           # opens the boost shop (bottom bar)
 
 # Title screen buttons
 TITLE_START_BTN = (14, 150, 138, 40)
 TITLE_HOWTO_BTN = (8, 290, 86, 22)
+TITLE_CAPSULE_BTN = (98, 290, 76, 22)
 TITLE_SOUND_BTN = (162, 4, 14, 14)
+
+# Boost shop overlay (screen == "boost")
+BOOST_POWER_BTN = (18, 102, 144, 44)
+BOOST_GUARD_BTN = (18, 150, 144, 44)
+BOOST_CLOSE_BTN = (40, 206, 100, 28)
+
+# Capsule toy screen (screen == "capsule")
+CAPSULE_DRAW_BTN = (14, 128, 152, 30)
+CAPSULE_BACK_BTN = (40, 260, 100, 28)
+CAPSULE_TILE_X0, CAPSULE_TILE_Y0 = 22, 164
+CAPSULE_TILE_W, CAPSULE_TILE_H = 40, 40
+CAPSULE_TILE_GAP_X, CAPSULE_TILE_GAP_Y = 8, 4
 
 # Tutorial (how to play) overlay
 TUTORIAL_OK_BTN = (30, 244, 120, 34)
@@ -124,7 +138,6 @@ MAX_SPEED = 200.0
 SUBSTEPS = 4
 MAX_BALL_AGE = 9.0
 DIG_RADIUS = 18.5
-DIG_RADIUS_SQ = DIG_RADIUS * DIG_RADIUS
 MAX_BALLS = 1              # one ball at a time (no rapid-fire drops)
 MAGMA_GRACE = 1.3          # seconds to smash 「とる！」 after a ball hits magma
 NORMAL_SINK = 0.30
@@ -155,6 +168,21 @@ ALLOW_DELAY = 0.8          # seconds of being broke before the allowance comes
 CLEAR_TIME = 2.8           # stage-clear celebration length
 SPARKLE_PERIOD = 2.6       # how often a hidden treasure twinkles under the dirt
 SPARKLE_TIME = 0.46
+
+# Medal sinks: one-ball boosts (in play) and the capsule toy (hats for the mole)
+BOOST_POWER_COST = 5       # パワフルボール: the next ball digs a wider area
+BOOST_GUARD_COST = 3       # まぐまガード: the next ball is safe even in magma
+BOOST_DIG_RADIUS = 30.0    # dig radius while a power ball is rolling
+CAPSULE_COST = 10          # medals for one capsule
+HATS = (
+    ("none", "なし"),
+    ("red", "あかい ぼうし"),
+    ("straw", "むぎわら ぼうし"),
+    ("blue", "みずいろ ぼうし"),
+    ("crown", "おうさま かんむり"),
+    ("flower", "はなかざり"),
+    ("green", "みどり ぼうし"),
+)
 
 # JP gauge & JP challenge ("JPチャレンジ": a dense, magma-free gold bonus layer)
 # The gauge is charged by DUG DIRT BLOCKS (1 block = 1 point): dig JP_MAX blocks
@@ -342,6 +370,14 @@ def clamp(v, lo, hi):
 
 def _in(x, y, r):
     return r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
+
+
+def capsule_tile_rect(idx):
+    """Rect of collection tile `idx` (0-based: hat ids 1..len(HATS)-1)."""
+    col, row = idx % 3, idx // 3
+    return (CAPSULE_TILE_X0 + col * (CAPSULE_TILE_W + CAPSULE_TILE_GAP_X),
+            CAPSULE_TILE_Y0 + row * (CAPSULE_TILE_H + CAPSULE_TILE_GAP_Y),
+            CAPSULE_TILE_W, CAPSULE_TILE_H)
 
 
 def _hash(a, b):
@@ -938,6 +974,71 @@ BIG_GLYPHS = {
         "0001110000",
         "0000000000",
     ),
+    "カ": (
+        "0000100000",
+        "0000100000",
+        "0000100000",
+        "0111111110",
+        "0000100010",
+        "0000100010",
+        "0000100010",
+        "0001000010",
+        "0001000010",
+        "0110001100",
+        "0000000000",
+    ),
+    "プ": (
+        "0000001100",
+        "0000010010",
+        "1111110010",
+        "0000001100",
+        "0000001000",
+        "0000001000",
+        "0000010000",
+        "0000010000",
+        "0001100000",
+        "0110000000",
+        "0000000000",
+    ),
+    "セ": (
+        "0001000000",
+        "0001000000",
+        "0001000110",
+        "0001011010",
+        "0011100010",
+        "1101000100",
+        "0001001000",
+        "0001000000",
+        "0001000000",
+        "0000111110",
+        "0000000000",
+    ),
+    "ル": (
+        "0000000000",
+        "0000100000",
+        "0100100000",
+        "0100100000",
+        "0100100010",
+        "0100100010",
+        "0100100100",
+        "0100100100",
+        "1000101000",
+        "1000110000",
+        "0000000000",
+    ),
+    "ブ": (
+        "0000100100",
+        "0000010010",
+        "1111111100",
+        "0000000100",
+        "0000000100",
+        "0000000100",
+        "0000001000",
+        "0000001000",
+        "0000110000",
+        "0111000000",
+        "0000000000",
+    ),
 }
 
 BIG_SCALE = 2
@@ -1197,6 +1298,64 @@ WARN_ICON = (
     ".........",
 )
 
+# Hats for the mole (16x7, drawn at mole top-left + (4, -1)).
+HAT_ART = {
+    "red": (
+        "....nnnnnnnn....",
+        "..nnrrrrrrrrnn..",
+        ".nrrrrrrrrrrrrn.",
+        "nrrrrrrrrrrrrrrn",
+        "nrrrrwwwwwwrrrrn",
+        "nnnnnnnnnnnnnnnn",
+        "................",
+    ),
+    "straw": (
+        "....nnnnnnnn....",
+        "..nnyyyyyyyynn..",
+        ".nyyyyyyyyyyyyn.",
+        "nnnnnnnnnnnnnnnn",
+        "nrrrrrrrrrrrrrrn",
+        "nnnnnnnnnnnnnnnn",
+        "................",
+    ),
+    "blue": (
+        "....nnnnnnnn....",
+        "..nnbbbbbbbbnn..",
+        ".nbbbbbbbbbbbbn.",
+        "nbbbbbbbbbbbbbbn",
+        "nbbbbwwwwwwbbbbn",
+        "nnnnnnnnnnnnnnnn",
+        "................",
+    ),
+    "crown": (
+        "..n..n..n..n..n.",
+        ".nynynynynynynyn",
+        ".nyyyyyyyyyyyyy.",
+        ".nyryyyyyyyyryyn",
+        ".nyyyyyyyyyyyyy.",
+        ".nnnnnnnnnnnnnnn",
+        "................",
+    ),
+    "flower": (
+        "..........nn....",
+        ".........niin...",
+        "........niyyin..",
+        ".........niin...",
+        "..........nn....",
+        "................",
+        "................",
+    ),
+    "green": (
+        "....nnnnnnnn....",
+        "..nnggggggggnn..",
+        ".nggggggggggggn.",
+        "nggggggggggggggn",
+        "ngggggwwwwwwgggn",
+        "nnnnnnnnnnnnnnnn",
+        "................",
+    ),
+}
+
 SPRITE_ART = {
     "mole_normal": MOLE_NORMAL, "mole_happy": MOLE_HAPPY,
     "mole_worried": MOLE_WORRIED, "mole_sad": MOLE_SAD,
@@ -1204,6 +1363,8 @@ SPRITE_ART = {
     "spk_on": SPK_ON, "spk_off": SPK_OFF, "pause": PAUSE_ICON,
     "warn": WARN_ICON,
 }
+for _hname, _hrows in HAT_ART.items():
+    SPRITE_ART["hat_" + _hname] = _hrows
 
 _SPR = {}
 
@@ -1321,7 +1482,7 @@ class Particle:
 # ---------------------------------------------------------------------------
 class Ball:
     __slots__ = ("x", "y", "vx", "vy", "age", "state", "slot", "timer",
-                 "trail")
+                 "trail", "power", "guard")
 
     def __init__(self, x, y, vx, vy):
         self.x = float(x)
@@ -1333,6 +1494,8 @@ class Ball:
         self.slot = 0
         self.timer = 0.0
         self.trail = []
+        self.power = False      # パワフルボール: wider dig radius
+        self.guard = False      # まぐまガード: magma slots are safe
 
 
 # ---------------------------------------------------------------------------
@@ -1359,6 +1522,8 @@ class Game:
         self.jp_gauge = 0
         self.sound_on = True
         self.tutorial_seen = False
+        self.hats = set()           # owned hat ids (1..len(HATS)-1)
+        self.hat = 0                # equipped hat id (0 = none)
         self.stats = {k: (0.0 if k == "play_time" else 0) for k in STAT_KEYS}
 
         data = saved if saved is not None else (load_save() if self.save_enabled else None)
@@ -1375,6 +1540,9 @@ class Game:
         self.clear_sub = "ボーナス +0"
         self.jp_bump = 0.0
         self.sfx_prio = 0
+        self.boost_power = False    # next ball is a power ball
+        self.boost_guard = False    # next ball has magma guard
+        self.capsule_msg = None     # {"text", "col"}
 
         # stage runtime (filled by gen_stage)
         self.theme = 0
@@ -1427,6 +1595,19 @@ class Game:
         self.jp_gauge = inum("jp_gauge", 0, 0, JP_MAX)
         self.sound_on = bool(data.get("sound_on", True))
         self.tutorial_seen = bool(data.get("tutorial_seen", False))
+        self.hats = set()
+        raw_hats = data.get("hats", ())
+        if isinstance(raw_hats, (list, tuple, set)):
+            for v in raw_hats:
+                try:
+                    iv = int(v)
+                except Exception:
+                    continue
+                if 1 <= iv < len(HATS):
+                    self.hats.add(iv)
+        self.hat = inum("hat", 0, 0, len(HATS) - 1)
+        if self.hat not in self.hats:
+            self.hat = 0
         st = data.get("stats")
         if isinstance(st, dict):
             for k in STAT_KEYS:
@@ -1447,6 +1628,8 @@ class Game:
             "stage": int(self.stage),
             "best_stage": int(self.best_stage),
             "jp_gauge": int(self.jp_gauge),
+            "hats": sorted(int(h) for h in self.hats),
+            "hat": int(self.hat),
             "sound_on": bool(self.sound_on),
             "tutorial_seen": bool(self.tutorial_seen),
             "stats": dict(self.stats),
@@ -1642,7 +1825,7 @@ class Game:
             else:
                 self.screen = "title"
             return
-        self.screen = target if target in ("title", "pause") else "title"
+        self.screen = target if target in ("title", "pause", "boost") else "title"
 
     def pause(self):
         if self.screen != "play":
@@ -1662,8 +1845,94 @@ class Game:
         self.screen = "title"
         self.balls = []
         self.shake_t = 0.0
+        self.boost_power = False
+        self.boost_guard = False
         self.save_game()
         self._start_bgm()
+
+    # ---- medal sinks: boosts & capsule toy --------------------------------
+    def open_boost(self):
+        if self.screen != "play":
+            return
+        self.screen = "boost"
+        self.sfx(SND_UI, ch=2)
+
+    def close_boost(self):
+        if self.screen != "boost":
+            return
+        self.screen = "play"
+        self.sfx(SND_UI, ch=2)
+
+    def buy_boost(self, kind):
+        """Spend medals on a one-ball boost.  Returns True when armed."""
+        if kind == "power":
+            cost, armed = BOOST_POWER_COST, self.boost_power
+        elif kind == "guard":
+            cost, armed = BOOST_GUARD_COST, self.boost_guard
+        else:
+            return False
+        if armed or self.medals < cost:
+            self.deny_flash = 0.25
+            self.sfx(SND_DENY, ch=2)
+            return False
+        self.medals -= cost
+        if kind == "power":
+            self.boost_power = True
+        else:
+            self.boost_guard = True
+        self.sfx(SND_UI, ch=2)
+        self.save_game()
+        return True
+
+    def open_capsule(self):
+        if self.screen != "title":
+            return
+        self.screen = "capsule"
+        self.capsule_msg = None
+        self.sfx(SND_UI, ch=2)
+
+    def close_capsule(self):
+        if self.screen != "capsule":
+            return
+        self.screen = "title"
+        self.sfx(SND_UI, ch=2)
+        self.save_game()
+
+    def capsule_left(self):
+        return [i for i in range(1, len(HATS)) if i not in self.hats]
+
+    def draw_capsule(self):
+        """Spin the capsule toy: one new hat for CAPSULE_COST medals (no dupes)."""
+        left = self.capsule_left()
+        if not left:
+            self.capsule_msg = {"text": "ぜんぶ あつめたよ！", "col": YELLOW}
+            self.sfx(SND_UI, ch=2)
+            return None
+        if self.medals < CAPSULE_COST:
+            self.capsule_msg = {"text": "メダルが たりないよ", "col": PINK}
+            self.sfx(SND_DENY, ch=2)
+            return None
+        self.medals -= CAPSULE_COST
+        prize = left[self.rng.randrange(len(left))]
+        self.hats.add(prize)
+        self.hat = prize
+        self.capsule_msg = {"text": HATS[prize][1] + " ゲット！", "col": YELLOW}
+        self.sfx(SND_CLEAR, ch=3)
+        self.bank_bump = 0.0
+        self.save_game()
+        return prize
+
+    def equip_hat(self, hat_id):
+        """Put on an owned hat (0 = none).  Returns True when equipped."""
+        if hat_id != 0 and hat_id not in self.hats:
+            self.sfx(SND_DENY, ch=2)
+            self.capsule_msg = {"text": "まだ もってないよ", "col": PINK}
+            return False
+        self.hat = int(hat_id)
+        self.capsule_msg = {"text": HATS[self.hat][1] + " に したよ", "col": MINT}
+        self.sfx(SND_UI, ch=2)
+        self.save_game()
+        return True
 
     # ---- play actions ------------------------------------------------------
     def _set_mole(self, mood, secs):
@@ -1700,7 +1969,13 @@ class Game:
             self.sfx(SND_DENY, ch=2)
             return False
         self.medals -= cost
-        self._spawn_ball(self.launcher_x if x is None else x)
+        ball = self._spawn_ball(self.launcher_x if x is None else x)
+        if self.boost_power:
+            ball.power = True
+            self.boost_power = False
+        if self.boost_guard:
+            ball.guard = True
+            self.boost_guard = False
         return True
 
     def collect(self):
@@ -1772,13 +2047,15 @@ class Game:
         return amt
 
     # ---- digging / finding -------------------------------------------------
-    def _dig_around(self, x, y):
+    def _dig_around(self, x, y, radius=DIG_RADIUS):
         c0 = int((x - FIELD_X) // CELL)
         r0 = int((y - DIRT_Y0) // CELL)
         theme = THEMES[self.theme]
-        for rr in range(max(0, r0 - 1), min(ROWS, r0 + 2)):
+        radius_sq = radius * radius
+        span = int(radius // CELL) + 1
+        for rr in range(max(0, r0 - span), min(ROWS, r0 + span + 1)):
             base = rr * COLS
-            for cc in range(max(0, c0 - 1), min(COLS, c0 + 2)):
+            for cc in range(max(0, c0 - span), min(COLS, c0 + span + 1)):
                 key = base + cc
                 if key in self.dig:
                     continue
@@ -1786,7 +2063,7 @@ class Game:
                 cy = DIRT_Y0 + rr * CELL + CELL // 2
                 dx = cx - x
                 dy = cy - y
-                if dx * dx + dy * dy > DIG_RADIUS_SQ:
+                if dx * dx + dy * dy > radius_sq:
                     continue
                 self.dig.add(key)
                 self._charge_jp(1)
@@ -1895,7 +2172,7 @@ class Game:
                     b.vy = ny * vn + ty * vt
                     self._bounce_sfx()
 
-        self._dig_around(b.x, b.y)
+        self._dig_around(b.x, b.y, BOOST_DIG_RADIUS if b.power else DIG_RADIUS)
         if b.state != "fly":
             return
         if b.y >= SLOT_Y or b.age >= MAX_BALL_AGE:
@@ -1909,7 +2186,7 @@ class Game:
         b.slot = slot
         b.vx = 0.0
         b.vy = 0.0
-        if slot in self.magma:
+        if slot in self.magma and not b.guard:
             b.state = "magma"
             b.timer = MAGMA_GRACE
             b.y = float(SLOT_Y)
@@ -1922,7 +2199,17 @@ class Game:
         else:
             b.state = "normal"
             b.timer = NORMAL_SINK
-            self.sfx(SND_PLOP, ch=2)
+            if slot in self.magma:
+                # まぐまガード: the ball lands safely with a mint sparkle
+                for _ in range(6):
+                    self._emit(Particle(
+                        "spark", b.x + self.rng.uniform(-8, 8), SLOT_Y + 4,
+                        self.rng.uniform(-16, 16), self.rng.uniform(-44, -20),
+                        0.4, MINT if self.rng.random() < 0.5 else WHITE,
+                        size=2))
+                self.sfx(SND_SAFE, ch=2)
+            else:
+                self.sfx(SND_PLOP, ch=2)
 
     def _finish_magma(self, b):
         lx = b.x
@@ -2165,6 +2452,10 @@ class Game:
             self._update_tutorial(dt, inp)
         elif self.screen == "pause":
             self._update_pause(dt, inp)
+        elif self.screen == "boost":
+            self._update_boost(dt, inp)
+        elif self.screen == "capsule":
+            self._update_capsule(dt, inp)
         else:
             self._update_play(dt, inp)
         return self
@@ -2175,6 +2466,8 @@ class Game:
                 self.toggle_sound()
             elif _in(inp.px, inp.py, TITLE_HOWTO_BTN):
                 self.open_tutorial("title")
+            elif _in(inp.px, inp.py, TITLE_CAPSULE_BTN):
+                self.open_capsule()
             else:
                 self.start_game()
         elif inp.confirm:
@@ -2206,6 +2499,31 @@ class Game:
         elif inp.confirm or inp.cancel or inp.key_p:
             self.resume()
 
+    def _update_boost(self, dt, inp):
+        if inp.pressed:
+            if _in(inp.px, inp.py, BOOST_POWER_BTN):
+                self.buy_boost("power")
+            elif _in(inp.px, inp.py, BOOST_GUARD_BTN):
+                self.buy_boost("guard")
+            elif _in(inp.px, inp.py, BOOST_CLOSE_BTN):
+                self.close_boost()
+        elif inp.cancel or inp.confirm or inp.key_p:
+            self.close_boost()
+
+    def _update_capsule(self, dt, inp):
+        if inp.pressed:
+            if _in(inp.px, inp.py, CAPSULE_DRAW_BTN):
+                self.draw_capsule()
+            elif _in(inp.px, inp.py, CAPSULE_BACK_BTN):
+                self.close_capsule()
+            else:
+                for i in range(1, len(HATS)):
+                    if _in(inp.px, inp.py, capsule_tile_rect(i - 1)):
+                        self.equip_hat(0 if self.hat == i else i)
+                        break
+        elif inp.cancel:
+            self.close_capsule()
+
     def _update_play(self, dt, inp):
         # buttons & pointer
         if inp.pressed:
@@ -2215,6 +2533,9 @@ class Game:
                 self.pause()
             elif _in(inp.px, inp.py, COLLECT_BTN):
                 self.collect()
+            elif _in(inp.px, inp.py, BOOST_BTN):
+                if self.clear_t <= 0.0:
+                    self.open_boost()
             elif _in(inp.px, inp.py, FIELD_RECT):
                 self.drop_ball(None)       # always from the bucket's position
         elif inp.confirm:
@@ -2260,6 +2581,15 @@ class Game:
         self.launcher_x = nx
 
     # ---- hint text ---------------------------------------------------------
+    def _boost_hint(self):
+        if self.boost_power and self.boost_guard:
+            return ("パワー＋ガード セット！", MINT)
+        if self.boost_power:
+            return ("パワーボール セット！", MINT)
+        if self.boost_guard:
+            return ("まぐまガード セット！", MINT)
+        return None
+
     def _hint(self):
         if self.clear_t > 0.0:
             if self.clear_title == "おしい！":
@@ -2273,6 +2603,9 @@ class Game:
                 return ("ぜんぶ ほってから とる！", YELLOW)
             if self.balls:
                 return ("コロコロ ほってるよ", CREAM)
+            bh = self._boost_hint()
+            if bh:
+                return bh
             return ("JP！ たからを ほれ！", YELLOW)
         grace = any(b.state == "magma" for b in self.balls)
         if grace and self.pot > 0:
@@ -2281,10 +2614,13 @@ class Game:
             return ("とる！で かんりょう", YELLOW)
         if self.pot > 0:
             return ("おたから ゲット！", YELLOW)
-        if self.medals <= 0 and not self.balls:
-            return ("おこづかい まってね", CREAM)
         if self.balls:
             return ("コロコロ ほってるよ", CREAM)
+        bh = self._boost_hint()
+        if bh:
+            return bh
+        if self.medals <= 0:
+            return ("おこづかい まってね", CREAM)
         return ("たまを おとそう！", CREAM)
 
     # ---- drawing -----------------------------------------------------------
@@ -2292,6 +2628,8 @@ class Game:
         _ensure_sprites()
         if self.screen == "title":
             self._draw_title()
+        elif self.screen == "capsule":
+            self._draw_capsule()
         elif self.screen == "tutorial":
             self._draw_tutorial()
         else:
@@ -2306,6 +2644,15 @@ class Game:
                 pyxel.camera()
             if self.screen == "pause":
                 self._draw_pause()
+            elif self.screen == "boost":
+                self._draw_boost()
+
+    def _draw_mole(self, mood, x, y, hat=None):
+        """Draw the mole (with the equipped hat unless `hat` is given)."""
+        blit("mole_" + mood, x, y)
+        h = self.hat if hat is None else hat
+        if h:
+            blit("hat_" + HATS[h][0], x + 4, y - 1)
 
     def _draw_play(self):
         pyxel.cls(BLACK)
@@ -2497,11 +2844,18 @@ class Game:
         ready = (self.medals >= self.ball_cost()
                  and len(self.balls) < MAX_BALLS and self.clear_t <= 0.0)
         if ready:
-            # the next ball waiting in the bucket
-            pyxel.circ(lx, FIELD_Y + 11, 5, NAVY)
-            pyxel.circ(lx, FIELD_Y + 11, 4, WHITE)
-            pyxel.circ(lx - 1, FIELD_Y + 10, 2, CREAM)
-            pyxel.pset(lx - 3, FIELD_Y + 8, WHITE)
+            # the next ball waiting in the bucket (with a boost aura if armed)
+            by0 = FIELD_Y + 11
+            if self.boost_power:
+                pyxel.circ(lx, by0, 7, YELLOW)
+                if self.boost_guard:
+                    pyxel.circ(lx, by0, 6, MINT)
+            elif self.boost_guard:
+                pyxel.circ(lx, by0, 7, MINT)
+            pyxel.circ(lx, by0, 5, NAVY)
+            pyxel.circ(lx, by0, 4, WHITE)
+            pyxel.circ(lx - 1, by0 - 1, 2, CREAM)
+            pyxel.pset(lx - 3, by0 - 3, WHITE)
         else:
             # empty bucket: dark opening
             pyxel.rect(lx - 13 + kick, FIELD_Y + 7, 26, 6, BLACK)
@@ -2515,6 +2869,13 @@ class Game:
                 if (i + self.frame) % 2 == 0:
                     pyxel.rect(int(round(tx)) - 1, int(round(ty)) - 1, 3, 3,
                                WHITE if i == len(b.trail) - 1 else LGRAY)
+            if b.power and b.guard:
+                pyxel.circ(bx, by, 9, YELLOW)
+                pyxel.circ(bx, by, 8, MINT)
+            elif b.power:
+                pyxel.circ(bx, by, 9, YELLOW)
+            elif b.guard:
+                pyxel.circ(bx, by, 9, MINT)
             pyxel.circ(bx, by, 7, NAVY)
             pyxel.circ(bx, by, 6, WHITE)
             pyxel.circ(bx - 2, by - 2, 3, CREAM)
@@ -2586,7 +2947,7 @@ class Game:
         bob = 0
         if self.mole_mood != "normal":
             bob = -1 if int(self.t * 6.0) % 2 == 0 else 0
-        blit("mole_" + self.mole_mood, 5, 254 + bob)
+        self._draw_mole(self.mole_mood, 5, 254 + bob)
 
         # hint text
         text, col = self._hint()
@@ -2599,7 +2960,19 @@ class Game:
         else:
             self._draw_jp_gauge()
 
+        self._draw_boost_button()
         self._draw_collect_button()
+
+    def _draw_boost_button(self):
+        x, y, w, h = BOOST_BTN
+        if self.boost_power or self.boost_guard:
+            flash = int(self.t * 8.0) % 2 == 0
+            fill, border, tcol = (MINT if flash else YELLOW), WHITE, NAVY
+        else:
+            fill, border, tcol = SLATE, CREAM, CREAM
+        pyxel.rect(x, y, w, h, fill)
+        pyxel.rectb(x, y, w, h, border)
+        jp_text(x + w // 2, y + 2, "ブースト", tcol, align="center")
 
     def _draw_jp_gauge(self):
         gx, gy = 35, 272
@@ -2610,8 +2983,8 @@ class Game:
         pyxel.rect(gx, gy, 20, 12, badge)
         pyxel.rectb(gx, gy, 20, 12, BROWN)
         jp_text(gx + 10, gy, "JP", NAVY, align="center")
-        # gauge bar
-        bx, by, bw, bh = gx + 23, gy + 3, 118, 6
+        # gauge bar (shorter: the boost button sits to its right)
+        bx, by, bw, bh = gx + 23, gy + 3, 78, 6
         pyxel.rect(bx, by, bw, bh, BLACK)
         if full:
             border = WHITE
@@ -2782,13 +3155,13 @@ class Game:
             ("coin", 140, 116, 1.0), ("bag", 160, 128, 1.0),
             ("chest", 18, 224, 1.5), ("gem", 150, 224, 1.5),
             ("coin", 60, 240, 1.0), ("gem", 40, 264, 1.0),
-            ("coin", 92, 270, 1.0), ("coin", 140, 268, 1.0),
+            ("coin", 92, 270, 1.0), ("coin", 150, 250, 1.0),
         ):
             blit(name, x, y, scale=sc)
         # twinkles
         for i, (sx, sy) in enumerate(((38, 130), (152, 116), (72, 232),
                                       (162, 244), (118, 256), (34, 278),
-                                      (156, 280))):
+                                      (100, 246))):
             ph = (t * 0.8 + i * 0.29) % 1.0
             if ph < 0.3:
                 k = ph / 0.3
@@ -2829,7 +3202,7 @@ class Game:
 
         # mole mascot
         mbob = int(round(math.sin(t * 3.2) * 1.5))
-        blit("mole_happy", 154, 148 + mbob)
+        self._draw_mole("happy", 154, 148 + mbob)
 
         # status under the button
         status = "ちか %s  メダル %s" % (fmt_num(self.stage), fmt_num(self.medals))
@@ -2841,9 +3214,17 @@ class Game:
         pyxel.rectb(hx, hy, hw, hh, CREAM)
         jp_text(hx + hw // 2, hy + 5, "? あそびかた", CREAM, align="center")
 
-        # bottom-right: best record
-        jp_text(WIDTH - 6, 295, "ベスト ちか %s" % fmt_num(self.best_stage),
+        # best record (above the bottom row, so the capsule button fits)
+        jp_text(WIDTH - 6, 274, "ベスト ちか %s" % fmt_num(self.best_stage),
                 CREAM, align="right", shadow=NAVY)
+
+        # capsule toy button (bottom-right) with a tiny capsule icon
+        cx, cy, cw, ch = TITLE_CAPSULE_BTN
+        pyxel.rect(cx, cy, cw, ch, BLACK)
+        pyxel.rectb(cx, cy, cw, ch, CREAM)
+        pyxel.circ(cx + 13, cy + 11, 5, YELLOW)
+        pyxel.circ(cx + 15, cy + 11, 4, PINK)
+        jp_text(cx + 45, cy + 5, "カプセル", CREAM, align="center")
 
         # sound toggle
         self._draw_sound_button(TITLE_SOUND_BTN)
@@ -2877,7 +3258,7 @@ class Game:
                       align="center")
 
         # friendly footer
-        blit("mole_happy", 24, 288)
+        self._draw_mole("happy", 24, 288)
         jp_text(52, 295, "たのしく あそぼうね！", CREAM)
 
     def _draw_tutorial_card(self, i, cy, texts):
@@ -2934,7 +3315,7 @@ class Game:
             PAUSE_SOUND_BTN, "おと：" + ("オン" if self.sound_on else "オフ"),
             SLATE, CREAM)
         self._draw_small_button(PAUSE_TITLE_BTN, "タイトルへ", MAROON, CREAM)
-        blit("mole_normal", 78, 212)
+        self._draw_mole("normal", 78, 212)
         jp_text(WIDTH // 2, 242, "ちか %s  ベスト %s" % (
             fmt_num(self.stage), fmt_num(self.best_stage)),
             CREAM, align="center")
@@ -2944,6 +3325,135 @@ class Game:
         pyxel.rect(x, y, w, h, fill)
         pyxel.rectb(x, y, w, h, CREAM)
         jp_text(x + w // 2, y + (h - 11) // 2, label, tcol, align="center")
+
+
+    # ---- boost shop overlay ------------------------------------------------
+    def _draw_boost(self):
+        pyxel.rect(8, 38, 164, 232, NAVY)
+        pyxel.rectb(8, 38, 164, 232, CREAM)
+        pyxel.rectb(11, 41, 158, 226, SLATE)
+        draw_big_text(WIDTH // 2, 48, "ブースト", YELLOW, outline=BLACK,
+                      shadow=BLACK, align="center")
+        jp_text(WIDTH // 2, 72, "つぎの 1だまだけ パワーアップ", CREAM,
+                align="center")
+        jp_text(WIDTH // 2, 86, "メダル %sまい" % fmt_num(self.medals),
+                YELLOW, align="center")
+
+        self._draw_boost_card(BOOST_POWER_BTN, "パワフルボール",
+                              BOOST_POWER_COST, self.boost_power,
+                              "ほる はんいが ひろい！", YELLOW)
+        self._draw_boost_card(BOOST_GUARD_BTN, "まぐまガード",
+                              BOOST_GUARD_COST, self.boost_guard,
+                              "まぐまでも セーフ！", MINT)
+
+        x, y, w, h = BOOST_CLOSE_BTN
+        pyxel.rect(x + 1, y + 2, w, h, BLACK)
+        pyxel.rect(x, y, w, h, MINT)
+        pyxel.rectb(x, y, w, h, WHITE)
+        jp_text(x + w // 2, y + 8, "とじる", NAVY, align="center")
+
+        jp_text(WIDTH // 2, 243, "ブーストは つぎの 1だまだけ", CREAM,
+                align="center")
+
+    def _draw_boost_card(self, rect, name, cost, armed, effect, accent):
+        x, y, w, h = rect
+        pyxel.rect(x + 1, y + 2, w, h, BLACK)
+        if armed:
+            fill, border, tcol, scol = accent, WHITE, NAVY, NAVY
+            line1, line2 = name, "セットずみ！"
+        elif self.medals >= cost:
+            fill, border, tcol, scol = NAVY, accent, CREAM, CREAM
+            line1, line2 = "%s  %dまい" % (name, cost), effect
+        else:
+            fill, border, tcol, scol = SLATE, GRAY, LGRAY, LGRAY
+            line1, line2 = "%s  %dまい" % (name, cost), effect
+        pyxel.rect(x, y, w, h, fill)
+        pyxel.rectb(x, y, w, h, border)
+        jp_text(x + w // 2, y + 8, line1, tcol, align="center")
+        jp_text(x + w // 2, y + 23, line2, scol, align="center")
+
+    # ---- capsule toy screen ------------------------------------------------
+    def _draw_capsule(self):
+        pyxel.cls(NAVY)
+        for i in range(18):
+            h = _hash(i, 7)
+            pyxel.pset((i * 37 + h) % WIDTH, (i * 53 + h * 3) % HEIGHT,
+                       SLATE if h % 2 else GRAY)
+        draw_big_text(WIDTH // 2, 6, "カプセル", YELLOW, outline=BLACK,
+                      shadow=BLACK, align="center")
+        jp_text(WIDTH // 2, 33, "1かい %dまい" % CAPSULE_COST, CREAM,
+                align="center")
+
+        # capsule machine
+        mx, my = 44, 74
+        pyxel.circ(mx, my, 25, SLATE)
+        pyxel.circ(mx, my, 22, BLACK)
+        for dx, dy, col in ((-10, -10, YELLOW), (4, -13, PINK), (11, -4, MINT),
+                            (-6, 0, WHITE), (2, 5, CREAM), (-14, 5, TEAL)):
+            pyxel.circ(mx + dx, my + dy, 5, col)
+            pyxel.circ(mx + dx - 1, my + dy - 1, 1, WHITE)
+        pyxel.rect(18, 88, 52, 20, CRIMSON)
+        pyxel.rect(18, 88, 52, 2, YELLOW)
+        pyxel.rectb(18, 88, 52, 20, BLACK)
+        pyxel.rect(28, 96, 14, 7, BLACK)
+        pyxel.rect(30, 98, 10, 3, YELLOW)
+        pyxel.circ(58, 98, 5, YELLOW)
+        pyxel.circ(58, 98, 3, CREAM)
+        pyxel.rect(40, 108, 8, 2, SLATE)
+
+        # collection summary on the right
+        owned = len(self.hats)
+        total = len(HATS) - 1
+        jp_text(126, 48, "あつめた かず", CREAM, align="center")
+        jp_text(126, 61, "%d / %d" % (owned, total), YELLOW, align="center")
+        jp_text(126, 78, "いまの ぼうし", CREAM, align="center")
+        jp_text(126, 91, HATS[self.hat][1], YELLOW, align="center")
+
+        # message line
+        msg = self.capsule_msg or {"text": "カプセルを まわしてね！",
+                                   "col": CREAM}
+        jp_text(WIDTH // 2, 113, msg["text"], msg["col"], align="center")
+
+        # draw button
+        x, y, w, h = CAPSULE_DRAW_BTN
+        left = bool(self.capsule_left())
+        if not left:
+            fill, border, tcol, label = SLATE, GRAY, LGRAY, "コンプリート！"
+        elif self.medals >= CAPSULE_COST:
+            fill, border, tcol = MINT, WHITE, NAVY
+            label = "まわす  %dまい" % CAPSULE_COST
+        else:
+            fill, border, tcol = SLATE, GRAY, LGRAY
+            label = "まわす  %dまい" % CAPSULE_COST
+        pyxel.rect(x + 1, y + 2, w, h, BLACK)
+        pyxel.rect(x, y, w, h, fill)
+        pyxel.rectb(x, y, w, h, border)
+        jp_text(x + w // 2, y + 10, label, tcol, align="center")
+
+        # owned hats grid (tap a hat to wear it; tap the worn one to take it off)
+        for i in range(1, len(HATS)):
+            tx, ty, tw, th = capsule_tile_rect(i - 1)
+            if i in self.hats:
+                pyxel.rect(tx, ty, tw, th, NAVY)
+                pyxel.rectb(tx, ty, tw, th,
+                            YELLOW if self.hat == i else CREAM)
+                if self.hat == i:
+                    pyxel.rectb(tx + 1, ty + 1, tw - 2, th - 2, YELLOW)
+                self._draw_mole("happy", tx + 8, ty + 10, hat=i)
+            else:
+                pyxel.rect(tx, ty, tw, th, BLACK)
+                pyxel.rectb(tx, ty, tw, th, SLATE)
+                jp_text(tx + tw // 2, ty + 15, "?", GRAY, align="center")
+
+        # back button
+        x, y, w, h = CAPSULE_BACK_BTN
+        pyxel.rect(x + 1, y + 2, w, h, BLACK)
+        pyxel.rect(x, y, w, h, CREAM)
+        pyxel.rectb(x, y, w, h, WHITE)
+        jp_text(x + w // 2, y + 9, "もどる", NAVY, align="center")
+
+        jp_text(WIDTH // 2, 300, "ぼうしを あつめて きせかえよう！", CREAM,
+                align="center")
 
 
 def main():

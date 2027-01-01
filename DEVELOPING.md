@@ -8,7 +8,7 @@
 
 `Game` の あそびの しゅるいは 2つの じょうたいで あらわします：
 
-- `screen`: `"title"` / `"tutorial"` / `"play"` / `"pause"`
+- `screen`: `"title"` / `"tutorial"` / `"play"` / `"pause"` / `"boost"`（ブーストのおみせ）/ `"capsule"`（カプセルトイ）
 - `mode`（`screen == "play"` の とき）: `"stage"`（ふつうの ちかい）/ `"jp"`（JPチャレンジ）
 
 **ラウンド（ステージ）の ルール**：1ステージ ＝ 1ラウンドです。
@@ -64,6 +64,34 @@ JP_ROWS = (2, 14)           # JPの おたからを うめる 行（0..16）
 - こうげき力・ごほうびを かえたら `tests/test_sim.py` の `JPGaugeTests` / `JPChallengeTests` も あわせて 見なおしてください。
 
 バランスを変えたら `tests/test_sim.py` の `BotBalanceTests`（かんたんなボットが ちかい1を クリアして プラス収支に なるか）を 確認してください。
+
+### ブーストと カプセルトイ（メダルの つかいみち）
+
+```python
+BOOST_POWER_COST = 5        # パワフルボール: つぎの 1だまだけ ほる はんいが ひろい
+BOOST_GUARD_COST = 3        # まぐまガード: つぎの 1だまだけ まぐまが セーフ
+BOOST_DIG_RADIUS = 30.0     # パワフルボールの ときの 掘る 半径（ふつうは DIG_RADIUS=18.5）
+CAPSULE_COST = 10           # カプセルトイ 1かいの メダル
+HATS = (                    # カプセルトイの 景品（0 は「なし」なので 景品は 1〜6）
+    ("none", "なし"),
+    ("red", "あかい ぼうし"),
+    ("straw", "むぎわら ぼうし"),
+    ("blue", "みずいろ ぼうし"),
+    ("crown", "おうさま かんむり"),
+    ("flower", "はなかざり"),
+    ("green", "みどり ぼうし"),
+)
+```
+
+- **ブースト**は 画面下の `BOOST_BTN`（`_draw_bottombar()` の JPゲージの みぎ）を おすと `open_boost()` で `screen="boost"` に なり、`_draw_boost()` の おみせが ひらきます（ポーズと 同じく ゲームは とまります）。`buy_boost("power" | "guard")` が メダルを へらして `boost_power` / `boost_guard` を 立てます。`drop_ball()` が つぎの ボールを つくるときに `Ball.power` / `Ball.guard` へ うつし、フラグを おろします（1球だけ 有効）。
+  - `Ball.power`: `_step_ball()` → `_dig_around(b.x, b.y, BOOST_DIG_RADIUS)`。`_dig_around()` は 半径から `span = int(radius // CELL) + 1` を もとめて セルを しらべます。
+  - `Ball.guard`: `_capture_ball()` で まぐまの スロットでも `state="normal"` に して セーフ（ミントの きらきら＋`SND_SAFE`）。`magma` の 猶予（`state="magma"`）には なりません。
+  - ブーストは ボールを おとすまで ラウンド／ちかいを またいで のこります（`gen_stage()` は フラグを さわりません）。`to_title()` で 両方 False に もどします。ヒントは `_boost_hint()`、ボール／バケツの わっかは `_draw_field()`、ゲージの よこに ボタンが あります。
+- **カプセルトイ**は タイトルの `TITLE_CAPSULE_BTN` → `open_capsule()` で `screen="capsule"`、`_draw_capsule()` で ひょうじします。`draw_capsule()` は まだ もっていない ぼうし（`capsule_left()`）から ランダムに 1つ あたえ、`hats` に くわえて `hat` に セットします（ダブりなし・ぜんぶ もっている ときは メダルを とりません・メダル 不足も とりません）。`equip_hat(id)` で きせかえ（`0` で はずす）。`capsule_tile_rect(i)` が 0 から 6 の コレクションの マス。
+  - ぼうしの ドット絵は `HAT_ART`（16×7、16進 ではなく ASCII アート、`SPRITE_ART["hat_"+name]` に とうろく）。モールの 描画は `_draw_mole(mood, x, y, hat=None)` が `mole_*` の うえに かさねます。
+  - `hats`（set）と `hat`（int）は セーブに ふくまれます。`_load_state()` は 1〜6 の 整数だけを `hats` に いれ、`hat` が もっていない ものなら 0 に もどします。
+  - 新しい ぼうしを ふやすときは `HATS` と `HAT_ART` に 追加（コレクションは 3れつ ならびなので 7こ いじょうに なるなら レイアウトも 見なおし）。テストは `CapsuleTests`。
+- ブーストの こうか・ねだんは `tests/test_sim.py` の `BoostTests`、カプセルは `CapsuleTests` を 見なおしてください。
 
 ### 物理を かえる（`Ball physics`）
 
@@ -128,7 +156,7 @@ python3 scripts/subset_font.py
 
 ### 大きな文字（ロゴ・ボタン・バナー）
 
-2倍表示の 文字は `BIG_GLYPHS` に 10×11 の ビットマップを 埋め込んで います。追加したい 文字が あるとき：
+2倍表示の 文字は `BIG_GLYPHS` に 10×11 の ビットマップを 埋め込んで います（`カプセル`・`ブースト` 用の `カ` `プ` `セ` `ル` `ブ` も 入っています）。追加したい 文字が あるとき：
 
 ```sh
 python3 scripts/subset_font.py --big "ほるトレジャースタートわかった！つづけるステージクリアあそびかたひとやすみとだいせいこうおしまりらゲッ"
@@ -174,10 +202,10 @@ python3 scripts/subset_font.py --big "ほるトレジャースタートわかっ
 ### 保存
 
 - キー：`SAVE_KEY = "horu_horu_treasure_v1"`（ブラウザは `localStorage`、デスクトップは `horu_horu_treasure_save.json`）。
-- 項目：`medals / stage / best_stage / jp_gauge / sound_on / tutorial_seen / stats`。
+- 項目：`medals / stage / best_stage / jp_gauge / hats / hat / sound_on / tutorial_seen / stats`。
 - `stats`: `balls, treasures, collected, lost, clears, bonus, allowances, play_time, jp_clears`（`mini_clears` は ミニゲーム廃止に ともない 削除。古い セーブに あっても 無視します）。
 - ラウンドの とちゅう経過（`dig`・`pot`・`balls`）と JPの とちゅうは 保存しません。読み込み時は `gen_stage(stage)` で その ちかいを 最初から つくります。`jp_gauge` は 保存するので、満タンの まま アプリを とじても JPチャレンジは つぎの ラウンドが おわったときに また 発生します（JPの ラウンドが おわったときに 0に もどして 保存）。
-- 古い セーブ（`jp_gauge` や `jp_clears` が 無い・`mini_clears` が ある）も そのまま 読めます（無い 項目は 0、余分な 項目は 無視）。
+- 古い セーブ（`jp_gauge`・`hats`・`hat` が 無い・`mini_clears` が ある）も そのまま 読めます（無い 項目は 0／空、余分な 項目は 無視）。
 - 形を かえたら `SAVE_KEY` の 数字を あげるか、`_load_state()` で 移行して ください。
 
 ## テスト
@@ -189,7 +217,7 @@ python3 tests/test_sim.py
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
 - `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：`pot >= 5` か まぐまの ピンチで 「とる！」→ 1ラウンドで プラス収支・つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまで とばされて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
-- 121件 すべて 通ることを 確認してから コミットしてください。
+- 137件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 
