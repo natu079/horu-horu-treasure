@@ -534,15 +534,27 @@ class DropTests(Base):
         self.assertAlmostEqual(g.balls[0].x, 77.0, delta=2.0)
         self.assertEqual(g.medals, m.START_MEDALS - 1)
 
-    def test_max_three_balls_at_once(self):
+    def test_only_one_ball_at_a_time(self):
         g = self.start_play()
-        for x in (30, 90, 150):
-            self.drop(x)
-        self.assertEqual(len(g.balls), 3)
-        self.click((60, 120))
-        self.assertEqual(len(g.balls), 3)
-        self.assertEqual(g.medals, m.START_MEDALS - 3)
+        g.magma = ()                       # deterministic: ball settles in a safe slot
+        before = g.medals
+        self.drop(60)
+        self.assertEqual(len(g.balls), 1)
+        # taps / Space while a ball is rolling are ignored (no rapid-fire drops)
+        self.click((90, 120))
+        self.click((140, 120))
+        g.update(DT, Inp(confirm=True))
+        self.assertEqual(len(g.balls), 1)
+        self.assertEqual(g.medals, before - 1)
+        self.assertEqual(g.stats["balls"], 1)
         self.assertGreater(g.deny_flash, 0.0)
+        # once the ball has settled, the next one can drop
+        self.assertTrue(self.wait_balls_done())
+        self.assertEqual(g.balls, [])
+        self.drop(100)
+        self.assertEqual(len(g.balls), 1)
+        self.assertEqual(g.medals, before - 2)
+        self.assertEqual(g.stats["balls"], 2)
 
     def test_no_medals_no_ball(self):
         g = self.start_play()
@@ -590,13 +602,15 @@ class DropTests(Base):
         self.click((150, 120))                     # tap far right of the bucket
         self.assertEqual(len(g.balls), 1)
         self.assertAlmostEqual(g.balls[0].x, 48.0, delta=2.0)
-        # keyboard Space also drops from the bucket (its own current position)
+        # keyboard Space also drops from the bucket (once no ball is rolling)
+        g.balls.clear()
+        g.medals = 30
         g.launcher_x = 132.0
         self.tick(3)
         x_before = g.launcher_x
         g.update(DT, Inp(confirm=True))
-        self.assertEqual(len(g.balls), 2)
-        self.assertAlmostEqual(g.balls[1].x, x_before, delta=2.0)
+        self.assertEqual(len(g.balls), 1)
+        self.assertAlmostEqual(g.balls[0].x, x_before, delta=2.0)
 
     def test_launcher_bounces_at_its_ends(self):
         g = self.start_play()
@@ -829,10 +843,9 @@ class CollectTests(Base):
     def test_collect_discards_balls_in_flight(self):
         g = self.start_play()
         g.medals = 20
-        g.drop_ball(50)
-        g.drop_ball(120)
+        self.assertTrue(g.drop_ball(50))
         self.tick(5)
-        self.assertEqual(len(g.balls), 2)
+        self.assertEqual(len(g.balls), 1)
         g._find_treasure(self.find_hidden("coin"))
         g.collect()
         self.assertEqual(g.balls, [])
@@ -1657,18 +1670,22 @@ class JPChallengeTests(Base):
         self.assertEqual(len(g.treasure_at), 64)
         self.assertEqual(len(set(k for t in g.treasures for k in t["cells"])), 64)
 
-    def test_jp_balls_are_free_and_work_with_zero_medals(self):
+    def test_jp_balls_are_free_one_at_a_time_with_zero_medals(self):
         g = self._enter_jp(stage=1)
         g.medals = 0
         self.assertEqual(g.ball_cost(), 0)
         self.assertTrue(g.drop_ball(90))
         self.assertEqual(g.medals, 0)
         self.assertEqual(len(g.balls), 1)
-        self.assertTrue(g.drop_ball(40))
-        self.assertTrue(g.drop_ball(140))
-        self.assertEqual(len(g.balls), 3)
-        self.assertFalse(g.drop_ball(60))                  # still capped at 3
+        # one ball at a time, even though JP balls are free
+        self.assertFalse(g.drop_ball(40))
+        self.assertFalse(g.drop_ball(140))
+        self.assertEqual(len(g.balls), 1)
         self.assertEqual(g.stats["allowances"], 0)
+        self.assertTrue(self.wait_balls_done())
+        self.assertEqual(g.balls, [])
+        self.assertTrue(g.drop_ball(140))                  # next ball after it settled
+        self.assertEqual(len(g.balls), 1)
 
     def test_jp_no_allowance_and_no_magma(self):
         g = self._enter_jp(stage=1)

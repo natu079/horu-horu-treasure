@@ -124,7 +124,7 @@ SUBSTEPS = 4
 MAX_BALL_AGE = 9.0
 DIG_RADIUS = 18.5
 DIG_RADIUS_SQ = DIG_RADIUS * DIG_RADIUS
-MAX_BALLS = 3
+MAX_BALLS = 1              # one ball at a time (no rapid-fire drops)
 MAGMA_GRACE = 1.3          # seconds to smash 「とる！」 after a ball hits magma
 NORMAL_SINK = 0.30
 
