@@ -8,15 +8,15 @@
 
 `Game` の あそびの しゅるいは 2つの じょうたいで あらわします：
 
-- `screen`: `"title"` / `"tutorial"` / `"play"` / `"pause"` / `"minigame"`（おたからキャッチ中）
-- `mode`（`screen == "play"` の とき）: `"stage"`（ふつうの ちかい）/ `"jp"`（JPチャレンジ）/ `"chest"`（たからばこアタック）/ `"catch"`（おたからキャッチ中）
+- `screen`: `"title"` / `"tutorial"` / `"play"` / `"pause"`
+- `mode`（`screen == "play"` の とき）: `"stage"`（ふつうの ちかい）/ `"jp"`（JPチャレンジ）
 
 **ラウンド（ステージ）の ルール**：1ステージ ＝ 1ラウンドです。
 
 - 「とる！」（`collect()`）を おすと、その ラウンドは **即終了**（`clear_t = CLEAR_TIME` の バナー）。ぜんぶの おたからを あつめていた ときだけ ステージクリア＋ボーナス、とちゅうなら「おたからゲット！」（ボーナスなし）。
 - まぐまで おたからが とばされた とき（`_finish_magma()`）も **即終了**（「おしい！」バナー）。とばされた ぶんは ロスト。
-- バナーが おわると `_next_stage()` → `_after_bonus()` が **① そのステージの ミニゲーム（`stage % MINI_EVERY == 0` かつ 未実施）→ ② JPチャレンジ（`jp_ready()`）→ ③ つぎの ちかい（`_advance_to_next_stage()`）** を じゅんに さばきます。
-- **ラウンドは もちこしません**：`_advance_to_next_stage()` が `gen_stage(stage + 1)` で あたらしい 土・おたから・まぐまを つくります（`dig`・`pot`・`balls` は リセット）。`gen_stage()` / `gen_jp_stage()` / `gen_chest_stage()` は `clear_t` も 0に もどします。
+- バナーが おわると `_next_stage()` → `_after_bonus()` が **① JPチャレンジ（`jp_ready()`）→ ② つぎの ちかい（`_advance_to_next_stage()`）** を じゅんに さばきます。
+- **ラウンドは もちこしません**：`_advance_to_next_stage()` が `gen_stage(stage + 1)` で あたらしい 土・おたから・まぐまを つくります（`dig`・`pot`・`balls` は リセット）。`gen_stage()` / `gen_jp_stage()` は `clear_t` も 0に もどします。
 
 ## よくある調整
 
@@ -34,7 +34,6 @@ TREASURE_VALUE = {"coin": 1, "gem": 3, "bag": 5, "chest": 10}
 # おたからは 複数ブロック！ すべて ほると ゲットできる
 TREASURE_SIZES = {"coin": (2, 1), "gem": (2, 2), "bag": (2, 2), "chest": (3, 2)}
 TREASURE_SCALE = {"coin": 1.5, "gem": 3.0, "bag": 3.0, "chest": 3.0}
-CHEST_MINI_SIZE = (2, 2)  # たからばこアタックの たからばこは 2x2
 TREASURE_COLS = (2, 11)   # おたからを うめても よい 列（0..13）
 TREASURE_ROWS = (2, 15)   # おたからを うめても よい 行（0..16）
 ```
@@ -46,45 +45,23 @@ TREASURE_ROWS = (2, 15)   # おたからを うめても よい 行（0..16）
 - ちかいの テーマ：`stage_theme(stage)`（`(stage - 1) % 4`）
 - まぐまセーブ時間：`MAGMA_GRACE`（1.3秒）
 
-### JPチャレンジ・ミニゲーム（`Balance` セクション）
+### JPチャレンジ（`Balance` セクション）
 
 ```python
-JP_MAX = 30                 # 「とる！」で メダルに した まい数で たまる JPゲージの 最大
+JP_MAX = 150                # ほった 土ブロックの かずで たまる JPゲージの 最大（1ブロック＝1）
 JP_BONUS = 30               # JPチャレンジ クリアの ボーナス
 JP_TREASURE_COUNTS = (("coin", 4), ("gem", 4), ("bag", 4), ("chest", 4))  # = 76まい
 JP_COLS = (2, 11)           # JPの おたからを うめる 列（0..13）
 JP_ROWS = (2, 14)           # JPの おたからを うめる 行（0..16）
-
-MINI_EVERY = 3              # 3ステージクリアごとに ミニゲーム（3, 6, 9…）
-CHEST_BALLS = 3             # たからばこアタックの ボール かず
-CHEST_BONUS = 20            # みつけたときの ごほうび
-CHEST_CONSOLATION = 3       # 3球で みつからなかったときの さんか賞
-CHEST_COLS = (3, 10)        # たからばこを かくす 列
-CHEST_ROWS = (4, 13)        # たからばこを かくす 行
-CHEST_HOT = 34.0            # これより 近かったら「あつい！」
-CHEST_WARM = 64.0           # これより 近かったら「あったかい」
-CHEST_NEAR_SHOW = 36.0      # ボールが これより 近くを とおると キラッと ひかる
-
-CATCH_TIME = 12.0           # おたからキャッチの 時間
-CATCH_RADIUS = 20.0         # タップで キャッチできる 半径（px）
-CATCH_RATE_START = 1.35     # 1秒あたりの 出現数（はじめ）
-CATCH_RATE_END = 2.10       # 1秒あたりの 出現数（おわり）
-CATCH_MIN_SPEED = 44.0      # おちる はやさ（px/秒）
-CATCH_MAX_SPEED = 70.0
-CATCH_GROUND_Y = 248.0      # ここまで おちたら キャッチ できない
-MINI_RESULT_TIME = 2.4      # 結果バナーの 秒数
 ```
 
-- JPゲージは **`collect()`（「とる！」）で メダルに した ぶんだけ** `_charge_jp()` で たまります。`mode == "stage"` の ときだけ。まぐまで とんだ ぶんや、ミニゲームの ごほうびでは たまりません。ラウンドが すぐ おわるように なったので `JP_MAX = 30`（「とる！」3〜6回 ていど）。
-- ゲージが `JP_MAX` に とどくと `jp_ready()` が 真。つぎの ラウンドが おわって バナーが おわると `_next_stage()` → `_after_bonus()` が よばれ、`start_jp()` → `gen_jp_stage()` で JPチャレンジに 入ります。
-- JP の おたからは `JP_COLS`×`JP_ROWS` の せまい はんいに ぎっしり うまります（16こ・64ブロック。標準で ボット8〜10球 ていど）。JPは まぐま無し（`self.magma = ()`）・ボール無料（`ball_cost()` が 0）です。
-- JP も ふつうの ラウンドと 同じルール：`collect()` で ラウンド終了。ぜんぶ あつめて おすと `JP_BONUS` と `stats["jp_clears"]`、とちゅうで おすと ボーナスなし。どちらでも `jp_gauge = 0`。バナーの 文字は `clear_title`（大きな 文字）と `clear_sub`（小さい 文字：`"JPボーナス +30"` / `"メダル +12"` / `"ボーナス +6"` / `"たからばこ +20"` / `"さんか +3"` / `"おたからが とばされた！"`）に 入れます（`_draw_clear_banner()` が つかう）。
+- JPゲージは **土ブロックを 1つ ほるごとに 1**、`_dig_around()` → `_charge_jp(1)` で たまります。`mode == "stage"` の ときだけ たまり、JPチャレンジ中や まぐまで とんだ ぶんでは たまりません。`collect()`（「とる！」）では たまりません。1ステージで だいたい 40〜110ブロック ほど ほれるので `JP_MAX = 150` は 1〜2ラウンド ていど。
+- ゲージが `JP_MAX` に とどくと「JPチャレンジ かいほう！」の おしらせが 出て `jp_ready()` が 真。つぎの ラウンドが おわって バナーが おわると `_next_stage()` → `_after_bonus()` が よばれ、`start_jp()` → `gen_jp_stage()` で JPチャレンジに 入ります。
+- JP の おたからは `JP_COLS`×`JP_ROWS` の せまい はんいに ぎっしり うまります（16こ・64ブロック）。JPは まぐま無し（`self.magma = ()`）・ボール無料（`ball_cost()` が 0）です。
+- JP も ふつうの ラウンドと 同じルール：`collect()` で ラウンド終了。ぜんぶ あつめて おすと `JP_BONUS` と `stats["jp_clears"]`、とちゅうで おすと ボーナスなし。どちらでも `jp_gauge = 0`。バナーの 文字は `clear_title`（大きな 文字）と `clear_sub`（小さい 文字：`"JPボーナス +30"` / `"メダル +12"` / `"ボーナス +6"` / `"おたからが とばされた！"`）に 入れます（`_draw_clear_banner()` が つかう）。
 - JP中は ヒントが「ぜんぶ ほってから とる！」に かわります（`_hint()`）。
-- ミニゲームの しゅるいは `minigame_kind(stage)`：`(stage // 3) % 2 == 1` なら **おたからキャッチ**、そうでなければ **たからばこアタック**。
-- クリア後の ながれは `_next_stage()` → `_after_bonus()` に まとめて あります：**① その ステージの ミニゲーム（`stage % MINI_EVERY == 0` かつ まだ やっていない：`mini_done_stage != stage`）→ ② JPゲージが 満タンなら JPチャレンジ → ③ つぎの ちかい（`_advance_to_next_stage()`）**。ミニゲームを はじめた ときに `mini_done_stage = stage` に なり、`gen_stage()` で 0に もどります。なので 3の ばいすうの ステージで ゲージが 満タンでも、ミニゲーム → JP の 両方が つづけて おこります。
-- たからばこアタックは ノーマルと 同じ フィールドを つかう `mode == "chest"`。`gen_chest_stage()` で たからばこ1こ だけを うめ、`mini = {"left": 3, "in_flight": ..., "min_dist": ..., "near_t": ...}` を もちます。ボールが 近くを とおると `near_t` が たち、`_draw_field()` が その セルに キラッと ひかる 目じるしを 描きます（ノーマルの キラキラは `mode == "chest"` では 出しません）。1球 おわると `_chest_after_ball()` が ヒントを 出し、`left == 0` なら `_finish_chest(False)`。見つけると `_find_treasure()` から `_finish_chest(True)`。
-- おたからキャッチは 別画面（`screen == "minigame"`, `mode == "catch"`）。`_update_minigame()` / `_draw_minigame()` / `_spawn_catch_item()` / `_catch_at()` / `_catch_lowest()` / `_catch_item()`。キャッチした メダルは その場で `medals` に くわわり、`mini["score"]` に きろくされます。`time` が 0に なると `phase = "result"` に なり、`MINI_RESULT_TIME` 後に `_after_bonus()`（つぎの ちかい、または JPチャレンジ）へ すすみます。
-- こうげき力・ごほうびを かえたら `tests/test_sim.py` の `JPGaugeTests` / `JPChallengeTests` / `ChestMinigameTests` / `CatchMinigameTests` も あわせて 見なおしてください。
+- クリア後の ながれは `_next_stage()` → `_after_bonus()` に まとめて あります：**① JPゲージが 満タンなら JPチャレンジ → ② つぎの ちかい（`_advance_to_next_stage()`）**。ミニゲームは ありません（`CATCH_*` / `CHEST_*` / `MINI_*` の定数と `_update_minigame()` などは 削除済み）。
+- こうげき力・ごほうびを かえたら `tests/test_sim.py` の `JPGaugeTests` / `JPChallengeTests` も あわせて 見なおしてください。
 
 バランスを変えたら `tests/test_sim.py` の `BotBalanceTests`（かんたんなボットが ちかい1を クリアして プラス収支に なるか）を 確認してください。
 
@@ -106,10 +83,11 @@ DIG_RADIUS = 18.5   # 掘る 半径（セル中心が この円の なかなら 
 MAX_BALLS = 1       # ボールは 1こずつ（ころがっている あいだは つぎを おとせない）
 ```
 
-- ピンの いちは `_make_pegs()`：たて 7列（62, 88, …, 218）、横は 34px 間隔で 5本／4本の こうご（計32本）。上を 1行 へらした ぶん、ピンの たて位置も +12px ずれています。ボールを 大きくしたぶん、ピンを まばらにして ピンボールのように はねつづけるのを ふせいでいます。
+- ピンの いちは `_make_pegs()`：たて 7列（62, 88, …, 218）、横は 約37px 間隔で 5本／4本の こうご（計32本）。上を 1行 へらした ぶん、ピンの たて位置も +12px ずれています。ボールを 大きくしたぶん、ピンを まばらにして ピンボールのように はねつづけるのを ふせいでいます。
+- 左右のはしの ピン（`x=16` と `x=164`、たて 4本ずつ）は **壁ガード**：バケツを レールの はし（`launcher_x=18` / `162`）で おとしても、そのまま 壁ぞいに おちず フィールドの なかへ はねかえります。`PEGS` の いちを かえる ときは この ガードを のこしてください（`GeometryAndBalanceTests.test_wall_guard_pegs_block_edge_slips` と `PhysicsTests.test_edge_drops_bounce_in_and_dig_plenty` が 確認します）。
 - ボールの 見た目は `_draw_field()` の `pyxel.circ(bx, by, 7, NAVY)` / `circ(6, WHITE)`。`BALL_R` を かえるなら 描画の 半径・`SLOT_W`（あなの ひろさ）・ピン間隔も いっしょに 見なおします。
 - 掘り判定は `Game._dig_around()`、ピン反射は `Game._step_ball()`。
-- 物理を 大きく かえたら、`tests/test_sim.py` の `PhysicsTests` と `BotBalanceTests` を まわして、**1球の ころがり時間（目安 3〜7秒）・掘る わりあい（目安 20〜30%）・1ラウンドの 球数（目安 1〜4球）** を 見直してください。標準構成では 平均 約3.8秒・約26%・ボットの 1ラウンドは 1.5〜2.2球（`とる！` の めやす `pot >= 5`）です。
+- 物理を 大きく かえたら、`tests/test_sim.py` の `PhysicsTests` と `BotBalanceTests` を まわして、**1球の ころがり時間（目安 3〜7秒）・掘る わりあい（目安 20〜35%）・1ラウンドの 球数（目安 1〜4球）** を 見直してください。標準構成では 平均 約4.3秒・約30%（はしから おとしても 同じくらい）・ボットの 1ラウンドは 1〜2球 ていど（`とる！` の めやす `pot >= 5`、たまに 150ブロック ほって JPチャレンジに 入る）です。
 
 ### レイアウトを かえる（`Layout`）
 
@@ -159,7 +137,7 @@ python3 scripts/subset_font.py --big "ほるトレジャースタートわかっ
 で Python リテラルを 出力し、`BIG_GLYPHS = { ... }` を 置きかえます。
 `draw_big_text(x, y, s, col, outline=..., shadow=..., align="center")` で 描画。
 `Game._draw_collect_button()` の「とる！」と ロゴ・バナー・大きな ボタンが これです。
-バナーの 大きな 文字は `collect()` / `_finish_magma()` / `_finish_chest()` が セットする `clear_title` と `clear_sub`（ふつうは「ステージクリア！」、JPは「だいせいこう！」、とちゅうの とる！は「おたからゲット！」、たからばこ成功は「あたり！」、失敗は「おしい！」、おたからキャッチの 結果は「おしまい！」）。
+バナーの 大きな 文字は `collect()` / `_finish_magma()` が セットする `clear_title` と `clear_sub`（ふつうは「ステージクリア！」、JPは「だいせいこう！」、とちゅうの とる！は「おたからゲット！」、まぐま失敗は「おしい！」）。
 
 ### テーマ（`THEMES`）
 
@@ -182,7 +160,7 @@ python3 scripts/subset_font.py --big "ほるトレジャースタートわかっ
 ### 音を かえる・ふやす
 
 - BGM：3声。`BGM_MML[BGM_LEAD]`（リード、@2）/ `BGM_MML[BGM_HARMONY]`（ハーモニー、@1）/ `BGM_MML[BGM_BASS]`（ベース、@0）の 3つが それぞれ **16小節＝8分音符128こ** で おなじ長さ。`pyxel.musics[0].set([BGM_LEAD], [BGM_HARMONY], [BGM_BASS])` で ch0〜2に ながれます（T132 で 29.1秒ループ、Cメジャー）。1小節＝8トークンずつ ならべて かきます。
-- 効果音：`SFX_MML` の 辞書。番号は 冒頭の `SND_* = 10..30`。**ぜんぶ ch3（`SFX_CH`）を 共有** します。`SFX_PRIORITY`（1＝ピン・ドロップなど ひんぱんで 弱い音、2＝コイン・UI、3＝ジェム・とる・クリアなど）をもちい、`sfx()` は ch3 が いま ならしている あいだは **おなじ か より弱い 優先度の 音を とばし**、つよい 音だけ わりこませます（ch3 が あいたかは 毎フレーム `_poll_sfx()` が `pyxel.play_pos(3)` で しらべる）。JP・ミニゲーム用は `SND_JP`（JPかいし）/ `SND_JP_READY`（ゲージ満タン）/ `SND_MINI`（ミニゲームかいし）/ `SND_MINI_END`（けっか）。おたからキャッチの キャッチ音は ノーマルの おたから音（`SND_COIN`〜`SND_CHEST`）を そのまま つかいます。
+- 効果音：`SFX_MML` の 辞書。番号は 冒頭の `SND_* = 10..28`。**ぜんぶ ch3（`SFX_CH`）を 共有** します。`SFX_PRIORITY`（1＝ピン・ドロップなど ひんぱんで 弱い音、2＝コイン・UI、3＝ジェム・とる・クリアなど）をもちい、`sfx()` は ch3 が いま ならしている あいだは **おなじ か より弱い 優先度の 音を とばし**、つよい 音だけ わりこませます（ch3 が あいたかは 毎フレーム `_poll_sfx()` が `pyxel.play_pos(3)` で しらべる）。JP用は `SND_JP`（JPかいし）/ `SND_JP_READY`（ゲージ満タン）。
 - MML は かならず 実際の Pyxel で パースできるか 確認（`pyxel.sounds[n].mml(text)`）。テンポ `T`、音色 `@0`〜`@3`、音量 `V`、オクターブ `O4`、`>` `＜`、休符 `R`、長さ `8/16/32` など。
 
 ### タイトル・チュートリアル・ポーズの 配置
@@ -197,9 +175,9 @@ python3 scripts/subset_font.py --big "ほるトレジャースタートわかっ
 
 - キー：`SAVE_KEY = "horu_horu_treasure_v1"`（ブラウザは `localStorage`、デスクトップは `horu_horu_treasure_save.json`）。
 - 項目：`medals / stage / best_stage / jp_gauge / sound_on / tutorial_seen / stats`。
-- `stats`: `balls, treasures, collected, lost, clears, bonus, allowances, play_time, jp_clears, mini_clears`。
-- ラウンドの とちゅう経過（`dig`・`pot`・`balls`）と JP・ミニゲームの とちゅうは 保存しません。読み込み時は `gen_stage(stage)` で その ちかいを 最初から つくります。`jp_gauge` は 保存するので、満タンの まま アプリを とじても JPチャレンジは つぎの ラウンドが おわったときに また 発生します（JPの ラウンドが おわったときに 0に もどして 保存）。
-- 古い セーブ（`jp_gauge` や `jp_clears` / `mini_clears` が 無い）も そのまま 読めます（無い 項目は 0）。
+- `stats`: `balls, treasures, collected, lost, clears, bonus, allowances, play_time, jp_clears`（`mini_clears` は ミニゲーム廃止に ともない 削除。古い セーブに あっても 無視します）。
+- ラウンドの とちゅう経過（`dig`・`pot`・`balls`）と JPの とちゅうは 保存しません。読み込み時は `gen_stage(stage)` で その ちかいを 最初から つくります。`jp_gauge` は 保存するので、満タンの まま アプリを とじても JPチャレンジは つぎの ラウンドが おわったときに また 発生します（JPの ラウンドが おわったときに 0に もどして 保存）。
+- 古い セーブ（`jp_gauge` や `jp_clears` が 無い・`mini_clears` が ある）も そのまま 読めます（無い 項目は 0、余分な 項目は 無視）。
 - 形を かえたら `SAVE_KEY` の 数字を あげるか、`_load_state()` で 移行して ください。
 
 ## テスト
@@ -211,7 +189,7 @@ python3 tests/test_sim.py
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
 - `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：`pot >= 5` か まぐまの ピンチで 「とる！」→ 1ラウンドで プラス収支・つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまで とばされて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
-- 143件 すべて 通ることを 確認してから コミットしてください。
+- 121件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 
