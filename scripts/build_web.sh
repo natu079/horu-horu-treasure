@@ -9,6 +9,12 @@
 # On top of the exported player this script:
 #   * bundles the game, its tiny Japanese bitmap font (assets/) and the Pyxel
 #     runtime into one self-contained index.html,
+#   * self-hosts the Pyxel / Pyodide web runtime (scripts/fetch_runtime.py
+#     mirrors it into runtime/, gitignored, and patches pyxel.js): dist/runtime/
+#     is served from the same origin, so the game starts on a Tailscale / LAN
+#     connection without touching kitao.dev or jsDelivr,
+#   * adds an early loading watchdog so a slow or failed start shows a retry
+#     button instead of spinning forever,
 #   * turns Pyxel's virtual gamepad OFF (real canvas touch is used directly),
 #   * adds a fullscreen button (locked to portrait), a "rotate to portrait"
 #     hint for phones held sideways, and home-screen (standalone) meta tags,
@@ -30,6 +36,9 @@ if ! "$PYTHON" -c "import pyxel" >/dev/null 2>&1; then
   echo "       install it with: $PYTHON -m pip install 'pyxel==${PYXEL_VERSION}'" >&2
   exit 1
 fi
+
+RUNTIME="$ROOT/runtime"
+"$PYTHON" "$ROOT/scripts/fetch_runtime.py" --out "$RUNTIME" >/dev/null
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -53,22 +62,30 @@ fi
 
 # The exporter writes `gamepad: "enabled"` into the launch call.  Children play
 # by touching the game picture itself, so switch the virtual gamepad off.
+# It also pulls Pyxel from kitao.dev; point that script tag at our mirrored
+# copy in ./runtime/pyxel/3.0.8/ instead (copied into dist/ below).
 PATCHED="$STAGE/horu-horu-treasure/horu-horu-treasure.patched.html"
 "$PYTHON" - "$EXPORTED" "$PATCHED" <<'PY'
 import sys
 
 src, dst = sys.argv[1], sys.argv[2]
 text = open(src, encoding="utf-8").read()
-old = 'gamepad: "enabled"'
-new = 'gamepad: "disabled"'
-if old not in text:
-    sys.exit("error: could not find the virtual gamepad switch in Pyxel's HTML export")
-open(dst, "w", encoding="utf-8").write(text.replace(old, new))
+pairs = [
+    ('gamepad: "enabled"', 'gamepad: "disabled"'),
+    ('<script src="https://kitao.dev/pyxel/3.0.8/pyxel.js"></script>',
+     '<script src="./runtime/pyxel/3.0.8/pyxel.js"></script>'),
+]
+for old, new in pairs:
+    if old not in text:
+        sys.exit("error: could not find %r in Pyxel's HTML export" % old)
+    text = text.replace(old, new)
+open(dst, "w", encoding="utf-8").write(text)
 PY
 
 DIST="$ROOT/dist"
 rm -rf "$DIST"
-mkdir -p "$DIST"
+mkdir -p "$DIST/runtime"
+cp -R "$RUNTIME/pyxel" "$DIST/runtime/pyxel"
 
 # Wrap the patched exporter snippet in a proper HTML document with touch cues.
 cat > "$DIST/index.html" <<'HTML'
@@ -271,6 +288,40 @@ cat > "$DIST/index.html" <<'HTML'
     <div class="pp-sub" id="pp-loading-sub">ちょっとだけ まってね</div>
     <button id="pp-retry" type="button">もういちど よみこむ</button>
   </div>
+  <script>
+    // Runs BEFORE the (now self-hosted) Pyxel runtime script, so a hung or
+    // broken runtime can never leave the loading screen spinning forever.
+    (function () {
+      var doc = document;
+      var loading = doc.getElementById("pp-loading");
+      var title = doc.getElementById("pp-loading-title");
+      var sub = doc.getElementById("pp-loading-sub");
+      var retry = doc.getElementById("pp-retry");
+      window.__hhtBooted = false;
+      window.__hhtShowError = function (t, s) {
+        if (window.__hhtBooted || window.__hhtErrorShown) return;
+        window.__hhtErrorShown = true;
+        title.textContent = t || "よみこめませんでした";
+        sub.textContent = s || "もういちど よみこんでね";
+        loading.classList.remove("pp-hide");
+        loading.style.display = "";
+        loading.classList.add("pp-err");
+      };
+      retry.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        location.reload();
+      });
+      window.__hhtSlowTimer = setTimeout(function () {
+        if (!window.__hhtBooted && !window.__hhtErrorShown) {
+          sub.textContent = "はじめての よみこみは すこし じかんが かかります…";
+        }
+      }, 7000);
+      window.__hhtFailTimer = setTimeout(function () {
+        window.__hhtShowError();
+      }, 45000);
+    })();
+  </script>
 HTML
 # The exporter starts with a bare `<!doctype html>` line; keep the script tags.
 tail -n +2 "$PATCHED" >> "$DIST/index.html"
@@ -397,31 +448,19 @@ cat >> "$DIST/index.html" <<'HTML'
     (function () {
       var doc = document;
       var loading = doc.getElementById("pp-loading");
-      var title = doc.getElementById("pp-loading-title");
-      var sub = doc.getElementById("pp-loading-sub");
-      var retry = doc.getElementById("pp-retry");
       var bootT0 = Date.now();
       var booted = false;
       var failed = false;
       var receiverReady = (typeof window.launchPyxel === "function");
       var sawContext = false;
 
-      // The runtime script is loaded before this script runs: if launchPyxel is
-      // missing, the CDN could not be reached (for example, first visit offline).
+      // The runtime script (served locally from ./runtime/pyxel/) runs before
+      // this script.  If launchPyxel is missing, it failed to load.
       function showError() {
         if (failed || booted) return;
         failed = true;
-        title.textContent = "よみこめませんでした";
-        sub.textContent = "ネットに つながっているか たしかめて、\nもういちど よみこんでね";
-        loading.classList.remove("pp-hide");
-        loading.style.display = "";
-        loading.classList.add("pp-err");
+        if (window.__hhtShowError) window.__hhtShowError();
       }
-      retry.addEventListener("click", function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        location.reload();
-      });
 
       // ---- offline cache: warm the service worker with what the game loaded --
       var warmStarted = false;
@@ -469,6 +508,9 @@ cat >> "$DIST/index.html" <<'HTML'
         var ready = !!(ctx && typeof ctx.resolveInput === "function");
         if (canvas && ready && !booted) {
           booted = true;
+          window.__hhtBooted = true;
+          clearTimeout(window.__hhtSlowTimer);
+          clearTimeout(window.__hhtFailTimer);
           if (!receiverReady) receiverReady = true;
           loading.classList.add("pp-hide");
           setTimeout(function () { loading.style.display = "none"; }, 400);
@@ -509,11 +551,11 @@ touch "$DIST/.nojekyll"
 "$PYTHON" "$ROOT/scripts/make_icons.py" "$DIST" >/dev/null
 
 # ---- 5. offline service worker (cache name changes with every build) ----------
-VER="$( (cat "$DIST/index.html"; cat "$ROOT/main.py"; cat "$ROOT/assets/horuhoru_j10.bdf") | sha256sum | cut -c1-12 )"
+VER="$( (cat "$DIST/index.html"; cat "$ROOT/main.py"; cat "$ROOT/assets/horuhoru_j10.bdf"; cat "$DIST/runtime/pyxel/3.0.8/pyxel.js") | sha256sum | cut -c1-12 )"
 sed "s/__PP_VER__/${VER}/" > "$DIST/sw.js" <<'SW'
 // HORU HORU TREASURE offline helper: keeps the page, the bitmap font and the
-// Pyxel / Pyodide runtime (all served from kitao.dev) in the browser cache
-// after one visit.
+// self-hosted Pyxel / Pyodide runtime (all served from this same origin) in
+// the browser cache after one visit.
 const VER = "__PP_VER__";
 const CACHE = "horu-horu-treasure-" + VER;
 const SHELL = new URL("./index.html", self.registration.scope).href;
@@ -613,6 +655,6 @@ self.addEventListener("message", function (event) {
 });
 SW
 
-echo "Built $DIST/index.html ($(wc -c < "$DIST/index.html" | tr -d ' ') bytes) + sw.js ($(wc -c < "$DIST/sw.js" | tr -d ' ') bytes) + icons & manifest.json"
+echo "Built $DIST/index.html ($(wc -c < "$DIST/index.html" | tr -d ' ') bytes) + sw.js ($(wc -c < "$DIST/sw.js" | tr -d ' ') bytes) + icons & manifest.json + runtime ($(du -sh "$DIST/runtime" | cut -f1))"
 echo "Play locally:  cd \"$ROOT\" && python3 -m http.server 8000 --directory dist"
 echo "Then open:    http://localhost:8000/"

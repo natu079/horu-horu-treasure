@@ -26,6 +26,11 @@ jobs:
         run: python -m pip install "pyxel==3.0.8"
       - name: Logic tests
         run: python tests/test_sim.py
+      - name: Cache mirrored Pyxel/Pyodide runtime
+        uses: actions/cache@v4
+        with:
+          path: runtime
+          key: pyxel-web-runtime-3.0.8-pyodide-314.0.8-v1
       - name: Build web version
         run: bash scripts/build_web.sh
       - uses: actions/upload-pages-artifact@v3

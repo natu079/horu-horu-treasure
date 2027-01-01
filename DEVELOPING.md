@@ -203,6 +203,9 @@ bash scripts/build_web.sh
 ```
 
 - `pyxel package` で `main.py` と `assets/`（BDFフォント）を `.pyxapp` に まとめ、`pyxel app2html` で 1枚の HTML に 埋め込みます。
+- **ランタイムの自前配信**：`scripts/fetch_runtime.py` が Pyxel 3.0.8 / Pyodide 314.0.8 の 16ファイル（約18MB・sha256 固定）を `runtime/`（gitignore）へ ミラーし、`pyxel.js` の Pyodide URL を `../pyodide/v314.0.8/` に 書きかえます。`build_web.sh` は それを `dist/runtime/pyxel/` に コピーし、書き出し HTML の script タグを `./runtime/pyxel/3.0.8/pyxel.js` に かえています。Pyxel の バージョンを あげる ときは `scripts/fetch_runtime.py` の `FILES` / `BASE` / 書換文字列と この スクリプトの `PYXEL_VERSION`、`pages.yml` の キャッシュキーを いっしょに 更新します（`--force` で 再ダウンロード）。
+- 配信は `scripts/serve.py`（`ThreadingHTTPServer`、`.wasm`→`application/wasm`、`/runtime/` と アイコンは `max-age=604800`、`index.html`・`sw.js` は `no-cache`）。systemd ユニットの `ExecStart` も これに さしかえてあります（ユニットファイルは ホームディレクトリの `~/.config/systemd/user/` にあり、リポジトリには 入りません）。
+- 読み込み画面には、ランタイムより **さきに** 動く 早期ウォッチドッグ（`window.__hhtBooted` / `__hhtShowError` / 7秒で「すこし じかんが かかります…」/ 45秒で エラー＋再読み込みボタン）を 入れてあります。ランタイムが ハングしても 読み込み中の まま 止まりません。
 - そのあと `scripts/build_web.sh` が 次を 追加します：仮想ゲームパッド無効化／全画面ボタン（`lockPortrait()`、`orientation: portrait` マニフェスト）／横向きのときの「たてむきに してね」案内／読み込み画面／`sw.js`（オフラインキャッシュ、BDF と `main.py` の ハッシュで バージョン管理）／`scripts/make_icons.py` による アイコンと manifest.json。
 - アイコンの 絵は `scripts/make_icons.py` の `DRAW_ICON()`（32×32 の ピクセル格子）を 編集。
 - ビルドしたら、実ブラウザ（Chrome など）で タップ操作・フォント表示・セーブ（`localStorage["horu_horu_treasure_v1"]`）を 確認しましょう。

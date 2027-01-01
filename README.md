@@ -19,6 +19,7 @@
 - **ミニゲーム2種**：3ステージごとに「おたからキャッチ」（12秒・タップで おたからを キャッチ）と「たからばこアタック」（3球・かくれた たからばこ探し）が 交互に 発生
 - Pyxel 3.0.8 製。`main.py` 1ファイル ＋ 小さな日本語ビットマップフォント1つだけ
 - 依存ライブラリなしの Web 版ビルド（`dist/index.html`）と ホーム画面アイコン・オフライン対応つき
+- **Pyxel / Pyodide ランタイムも じぶんの サーバーから 配信**（`dist/runtime/`・約18MB）。ゲームを あそぶ ときは 外部サイト（CDN）に いっさい つながないので、Tailscale や LAN の なかだけで かんせいします。はじめての よみこみだけ 数秒〜、2回目 いこうは ブラウザの キャッシュから すぐに はじまります
 
 ## いま遊ぶ
 
@@ -47,7 +48,9 @@ bash scripts/build_web.sh
 python3 -m http.server 8094 --bind 0.0.0.0 --directory dist
 ```
 
-この作業環境では、systemd ユーザーサービス `horu-horu-treasure-web.service` として常駐させています（`systemctl --user status horu-horu-treasure-web` / `restart`）。`dist/` を作りなおしただけなら再起動は不要です。Tailscale の HTTPS（`tailscale serve`）を有効にすると、HTTPS 経由で PWA のオフラインキャッシュ（サービスワーカー）も使えるようになります。
+この作業環境では、systemd ユーザーサービス `horu-horu-treasure-web.service` として常駐させています（`systemctl --user status horu-horu-treasure-web` / `restart`）。`dist/` を作りなおしただけなら再起動は不要です。配信には `scripts/serve.py` を つかっていて、`.wasm` の MIME タイプ・ランタイムの キャッシュヘッダー・並列配信を あつかいます。Tailscale の HTTPS（`tailscale serve`）を有効にすると、HTTPS 経由で PWA のオフラインキャッシュ（サービスワーカー）も使えるようになります。
+
+> よみこみが すすまない ときは、ページを 再読み込み（リロード）して ください。それでも だめなら 45秒後に「よみこめませんでした」と 再読み込みボタンが でます。
 
 ### デスクトップ版
 
@@ -160,7 +163,8 @@ Pyxel を起動しないヘッドレステスト **131件**（偽 `pyxel` モジ
 ## 安心・プライバシー
 
 - **無料・広告なし・課金なし・アクセス解析なし**。実際の お金は つかいません。ゲームの なかの メダルだけの あそびです。
-- 外部通信は、初回に Pyxel Web ランタイムと Pyodide を 読み込むときだけ。一度 よみこめば オフラインでも きどうします（サービスワーカー）。
+- 外部通信は **ありません**。Pyxel / Pyodide の Web ランタイムは ビルド時に `runtime/` へ ミラーして `dist/runtime/` から 同じサーバーで 配信します（`scripts/fetch_runtime.py`、sha256 で 検証）。ゲームを あそぶ あいだ、kitao.dev や jsDelivr など 外部サイトには いっさい アクセスしません。
+- HTTPS で ひらいた ばあいは、サービスワーカーが ページ・フォント・ランタイムを キャッシュするので 2回目 いこうは オフラインでも きどうします。
 - セーブデータ（メダル・すすんだ ちかい・ベスト・設定・きろく）は ブラウザの `localStorage` にだけ 保存されます。デスクトップ版では カレントディレクトリの `horu_horu_treasure_save.json`。
 - 幼児でも あそべるように、**「ぜったいに まけられない」おこづかい** と、**まぐまに おちても 1.3秒の セーブチャンス**、**メダルに した ぶんは なくならない** の やさしい ルールにしています。
 - ミニゲームは **にげても ペナルティなし**（おたからキャッチは とれなくても へらず、たからばこアタックは みつからなくても さんか賞 +3）。JPチャレンジにも まぐまは ありません。
@@ -182,7 +186,9 @@ Pyxel を起動しないヘッドレステスト **131件**（偽 `pyxel` モジ
 main.py                      ゲーム本体（1ファイル）
 assets/horuhoru_j10.bdf      日本語ビットマップフォント（M+ / umplus 10px のサブセット）
 assets/LICENSE-umplus.txt    フォントのライセンス
-scripts/build_web.sh         Web版ビルド（index.html・sw.js・アイコン・manifest.json）
+scripts/build_web.sh         Web版ビルド（index.html・sw.js・アイコン・manifest.json・runtime/）
+scripts/fetch_runtime.py     Pyxel/Pyodide ランタイムのミラー（runtime/ に保存・sha256検証・pyxel.js 書換）
+scripts/serve.py             配信サーバー（MIME・キャッシュヘッダー・並列配信。systemd から使用）
 scripts/make_icons.py        ホーム画面アイコンと manifest.json の生成（標準ライブラリのみ）
 scripts/subset_font.py       フォントのサブセット生成と BIG_GLYPHS の書き出し
 tests/test_sim.py            ロジックテスト（131件）
@@ -203,7 +209,8 @@ DEVELOPING.md                改造ガイド（数値調整・物理・フォン
 - 掘り：ボールの まわり `DIG_RADIUS=14px` に 中心が はいる 12px セルを 掘る。掘った セルに おたからが あれば 取得。
 - サウンド：4チャンネル。BGM（ch0〜1、ループ、`pyxel.musics[0]`）＋効果音（ch2＝小さい音、ch3＝大きい音）。BGM は 15.2秒ループ、Cメジャー。
 - セーブ：`localStorage["horu_horu_treasure_v1"]`（デスクトップ版は `horu_horu_treasure_save.json`）。セーブ項目は メダル・ちかい・ベスト・**JPゲージ**・サウンド・チュートリアル既読・きろく（`jp_clears` / `mini_clears` をふくむ）。ステージの とちゅう経過（掘った跡）や JP・ミニゲームの とちゅうは 保存せず、読み込み時は その ちかいを 最初から（JPゲージは 満タンのまま のこるので、JPチャレンジは やりなおせます）。
-- Webラッパー（`scripts/build_web.sh`）は、Pyxel公式の `pyxel package` + `pyxel app2html` 出力に、仮想ゲームパッド無効化・全画面ボタン（縦向きロック）・横向きのときの「たてむきに してね」案内・読み込み画面・サービスワーカーによるオフラインキャッシュ・ホーム画面アイコン／マニフェスト（`orientation: portrait`）を追加します。
+- Webラッパー（`scripts/build_web.sh`）は、Pyxel公式の `pyxel package` + `pyxel app2html` 出力に、仮想ゲームパッド無効化・全画面ボタン（縦向きロック）・横向きのときの「たてむきに してね」案内・読み込み画面（ランタイムより先に動く早期ウォッチドッグ付き）・サービスワーカーによるオフラインキャッシュ・ホーム画面アイコン／マニフェスト（`orientation: portrait`）を追加します。
+- **ランタイムの自前配信**：Pyxel の公式 HTML は 既定で `kitao.dev`（Pyxel 本体・Pyodide・wheel）と `cdn.jsdelivr.net` から 読み込みますが、この環境では CDN が 遅い／届かない と 読み込み画面のまま 止まるため、`scripts/fetch_runtime.py` が 16ファイル（約18MB）を `runtime/` へ ミラー（sha256 固定・`runtime/` は `.gitignore`）し、`pyxel.js` の Pyodide URL を 同じ サーバー内の `../pyodide/v314.0.8/` に 書きかえます。ビルドは `dist/runtime/pyxel/...` を コピーし、`index.html` の script タグを `./runtime/pyxel/3.0.8/pyxel.js` に むけます。配信は `scripts/serve.py`（`.wasm` → application/wasm、ランタイムは 7日キャッシュ）。
 
 ## ライセンス
 

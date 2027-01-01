@@ -10,6 +10,7 @@ release/
 horu-horu-treasure.html
 horu-horu-treasure.pyxapp
 dist/
+runtime/
 
 # Editors / OS
 .vscode/
