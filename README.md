@@ -23,7 +23,14 @@
 
 ## いま遊ぶ
 
-### ブラウザ版
+### 公開URL（どこからでも）
+
+- **https://natu079.github.io/horu-horu-treasure/** （GitHub Pages・HTTPS・スマホ/PCどちらでも）
+- ソース：<https://github.com/natu079/horu-horu-treasure>
+
+Pyxel / Pyodide のランタイムも同じサイトに同梱しているので、CDN などの外部サイトには いっさい接続しません。初回だけ約18MBの読み込みに数秒かかります（2回目以降はキャッシュからすぐ）。
+
+### ブラウザ版（手元でビルド）
 
 ```sh
 bash scripts/build_web.sh
@@ -31,8 +38,8 @@ python3 -m http.server 8000 --directory dist
 # → http://localhost:8000/
 ```
 
-`dist/` に `index.html`・`sw.js`・アイコン・`manifest.json` が生成されます（`dist/` は `.gitignore` 済み）。
-`main` ブランチに push すると GitHub Actions（`.github/workflows/pages.yml`）がテスト・ビルド・GitHub Pages 公開を行います。
+`dist/` に `index.html`・`sw.js`・アイコン・`manifest.json`・`runtime/`（Pyxel/Pyodide ミラー）が生成されます（`dist/`・`runtime/` は `.gitignore` 済み）。
+`main` ブランチに push すると GitHub Actions（`.github/workflows/pages.yml`）がテスト・ビルド・GitHub Pages 公開を行います（公開先：<https://natu079.github.io/horu-horu-treasure/>）。
 
 ### Tailscale 経由で遊ぶ
 
