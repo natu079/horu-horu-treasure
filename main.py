@@ -3,10 +3,11 @@
 Drop a bouncy ball from the auto-scanning bucket: everywhere it rolls gets dug
 up, and buried treasures (coins, gems, bags, chests) peek out of the blocks
 covering them.  A treasure is yours only when ALL of its blocks are dug.
-Press the big 「とる！」 button to turn the pot into real medals before the
-ball tumbles into a magma pit — cashing out (or losing the pot) ends the round
-and a brand-new stage begins.  Dug blocks charge the JP gauge: when it is full
-the next round is followed by the golden, magma-free JP challenge.
+Press the big 「とる！」 button (only when no ball is rolling) to turn the pot
+into real medals.  A ball that lands in a magma pit fails the round at once
+("おしい！"), and a brand-new stage begins.  Dug blocks charge the JP gauge:
+when it is full the next round is followed by the golden JP double-up
+challenge (landing slots turn into magma and the pot doubles x2 -> x4 -> x8).
 
 Everything is one file plus one tiny bitmap font.  Designed for portrait
 phones (180x320, 9:16): big 12px dirt blocks, fat pegs, one big ball at a
@@ -89,6 +90,7 @@ SOUND_BTN = (147, 4, 14, 14)
 PAUSE_BTN = (163, 4, 14, 14)
 COLLECT_BTN = (10, 285, 160, 30)
 BOOST_BTN = (146, 271, 30, 15)           # icon button: opens the boost shop
+HOME_BTN = (158, 256, 17, 15)            # small house button: back to title
 
 # Title screen buttons
 TITLE_START_BTN = (14, 150, 138, 40)
@@ -139,8 +141,9 @@ SUBSTEPS = 4
 MAX_BALL_AGE = 9.0
 DIG_RADIUS = 18.5
 MAX_BALLS = 1              # one ball at a time (no rapid-fire drops)
-MAGMA_GRACE = 1.3          # seconds to smash 「とる！」 after a ball hits magma
-NORMAL_SINK = 0.30
+NORMAL_SINK = 0.30         # seconds a safely landed ball takes to sink
+TITLE_GUARD_TIME = 0.60    # no taps accepted right after the title appears
+TITLE_TAP_HOLD = 0.35      # a tap during the guard keeps it waiting (no tap-through)
 
 
 def _make_pegs():
@@ -184,10 +187,11 @@ HATS = (
     ("green", "みどり ぼうし"),
 )
 
-# JP gauge & JP challenge ("JPチャレンジ": a dense, magma-free gold bonus layer)
+# JP gauge & JP challenge ("JPチャレンジ": a golden double-up bonus layer)
 # The gauge is charged by DUG DIRT BLOCKS (1 block = 1 point): dig JP_MAX blocks
 # in normal stages and the next round is followed by the JP challenge.
-JP_MAX = 150
+JP_MAX = 2000
+JP_MULT_MAX = 8            # JP double-up cap: x2 -> x4 -> x8
 JP_BONUS = 30              # clear bonus of the JP bonus layer
 JP_TREASURE_COUNTS = (("coin", 4), ("gem", 4), ("bag", 4), ("chest", 4))
 JP_COLS = (2, 11)          # dense inner area, so a JP layer is quick to dig up
@@ -1356,6 +1360,20 @@ HAT_ART = {
     ),
 }
 
+IC_HOME = (
+    ".....n.....",
+    "....nrn....",
+    "...nrrrn...",
+    "..nrrrrrn..",
+    ".nrrrrrrrn.",
+    "nnnnnnnnnnn",
+    ".ncccccccn.",
+    ".ncccncccn.",
+    ".ncccncccn.",
+    ".ncccncccn.",
+    ".nnnnnnnnn.",
+)
+
 IC_BOOST = (
     ".....nn....",
     "....nyn....",
@@ -1403,7 +1421,7 @@ SPRITE_ART = {
     "mole_worried": MOLE_WORRIED, "mole_sad": MOLE_SAD,
     "coin": COIN, "gem": GEM, "bag": BAG, "chest": CHEST,
     "spk_on": SPK_ON, "spk_off": SPK_OFF, "pause": PAUSE_ICON,
-    "warn": WARN_ICON,
+    "warn": WARN_ICON, "ic_home": IC_HOME,
     "ic_boost": IC_BOOST, "ic_power": IC_POWER, "ic_guard": IC_GUARD,
 }
 for _hname, _hrows in HAT_ART.items():
@@ -1586,6 +1604,8 @@ class Game:
         self.boost_power = False    # next ball is a power ball
         self.boost_guard = False    # next ball has magma guard
         self.capsule_msg = None     # {"text", "col"}
+        self.title_guard = TITLE_GUARD_TIME   # ignore taps just after title opens
+        self.jp_mult = 1            # JP double-up multiplier (1, 2, 4, 8)
 
         # stage runtime (filled by gen_stage)
         self.theme = 0
@@ -1798,6 +1818,7 @@ class Game:
         """Build a fresh normal layer: buried treasures, magma slots, empty dirt."""
         self.mode = "stage"
         self.clear_t = 0.0
+        self.jp_mult = 1
         self.stage = max(1, int(stage))
         self.theme = stage_theme(self.stage)
         rng = random.Random(7919 * self.stage + 12345)
@@ -1812,9 +1833,10 @@ class Game:
         self.magma = tuple(sorted(slots[:n_magma]))
 
     def gen_jp_stage(self):
-        """Dense, magma-free bonus layer for the JP challenge."""
+        """Dense golden double-up layer: every landing slot becomes magma."""
         self.mode = "jp"
         self.clear_t = 0.0
+        self.jp_mult = 1
         self.theme = JP_THEME
         rng = random.Random(7919 * self.stage + 555)
         kinds = []
@@ -1867,8 +1889,11 @@ class Game:
                 self.screen = "play"
             else:
                 self.screen = "title"
+                self.title_guard = TITLE_GUARD_TIME
             return
         self.screen = target if target in ("title", "pause", "boost") else "title"
+        if self.screen == "title":
+            self.title_guard = TITLE_GUARD_TIME
 
     def pause(self):
         if self.screen != "play":
@@ -1890,6 +1915,7 @@ class Game:
         self.shake_t = 0.0
         self.boost_power = False
         self.boost_guard = False
+        self.title_guard = TITLE_GUARD_TIME
         self.save_game()
         self._start_bgm()
 
@@ -1938,6 +1964,7 @@ class Game:
         if self.screen != "capsule":
             return
         self.screen = "title"
+        self.title_guard = TITLE_GUARD_TIME
         self.sfx(SND_UI, ch=2)
         self.save_game()
 
@@ -2029,6 +2056,11 @@ class Game:
         completion bonus (stage / JP bonus).
         """
         if self.screen != "play" or self.clear_t > 0:
+            return 0
+        if self.balls:
+            # 「とる！」 cannot be pressed while a ball is still rolling/sinking
+            self.deny_flash = 0.25
+            self.sfx(SND_DENY, ch=2)
             return 0
         if self.pot <= 0:
             self.deny_flash = 0.22
@@ -2230,29 +2262,42 @@ class Game:
         b.vx = 0.0
         b.vy = 0.0
         if slot in self.magma and not b.guard:
-            b.state = "magma"
-            b.timer = MAGMA_GRACE
+            # no grace: landing in magma fails the round right away
             b.y = float(SLOT_Y)
-            self._set_mole("worried", 1.4)
-            if self.pot > 0:
-                self.sfx(SND_ALARM, ch=3)
-                self.shake_t = max(self.shake_t, 0.25)
-            else:
-                self.sfx(SND_PLOP, ch=2)
+            b.state = "done"
+            self._finish_magma(b)
+            self.balls = [x for x in self.balls if x.state != "done"]
+            return
+        b.state = "normal"
+        b.timer = NORMAL_SINK
+        if slot in self.magma:
+            # まぐまガード: the ball lands safely with a mint sparkle
+            for _ in range(6):
+                self._emit(Particle(
+                    "spark", b.x + self.rng.uniform(-8, 8), SLOT_Y + 4,
+                    self.rng.uniform(-16, 16), self.rng.uniform(-44, -20),
+                    0.4, MINT if self.rng.random() < 0.5 else WHITE,
+                    size=2))
+            self.sfx(SND_SAFE, ch=2)
         else:
-            b.state = "normal"
-            b.timer = NORMAL_SINK
-            if slot in self.magma:
-                # まぐまガード: the ball lands safely with a mint sparkle
-                for _ in range(6):
-                    self._emit(Particle(
-                        "spark", b.x + self.rng.uniform(-8, 8), SLOT_Y + 4,
-                        self.rng.uniform(-16, 16), self.rng.uniform(-44, -20),
-                        0.4, MINT if self.rng.random() < 0.5 else WHITE,
-                        size=2))
-                self.sfx(SND_SAFE, ch=2)
-            else:
-                self.sfx(SND_PLOP, ch=2)
+            self.sfx(SND_PLOP, ch=2)
+        if self.mode == "jp":
+            self._jp_safe_landing(slot)
+
+    def _jp_safe_landing(self, slot):
+        """JP double-up: the landing slot turns to magma and the pot doubles."""
+        if slot not in self.magma:
+            self.magma = tuple(sorted(self.magma + (slot,)))
+        if self.jp_mult < JP_MULT_MAX:
+            self.jp_mult = min(JP_MULT_MAX, self.jp_mult * 2)
+            if self.pot > 0:
+                self.pot *= 2
+                self.pot_bump = 0.45
+            text = "ダブルアップ！ ×%d" % self.jp_mult
+        else:
+            text = "ダブルアップ MAX ×%d" % self.jp_mult
+        self.msg = {"text": text, "col": YELLOW, "t": 1.6}
+        self.sfx(SND_JP_READY, ch=3)
 
     def _finish_magma(self, b):
         lx = b.x
@@ -2263,13 +2308,15 @@ class Game:
                 self.rng.uniform(-30, 30), self.rng.uniform(-96, -34),
                 self.rng.uniform(0.35, 0.65),
                 self.rng.choice((YELLOW, PINK, CRIMSON)), size=2, grav=220.0))
-        if self.pot > 0:
+        jp_fail = self.mode == "jp"
+        if self.pot > 0 or jp_fail:
             lost = int(self.pot)
             self.pot = 0
             self.pot_bump = 0.0
             self.stats["lost"] += lost
             self._set_mole("sad", CLEAR_TIME)
-            self._float(lx, SLOT_Y - 26, "-" + fmt_num(lost), PINK, life=1.0)
+            if lost > 0:
+                self._float(lx, SLOT_Y - 26, "-" + fmt_num(lost), PINK, life=1.0)
             for _ in range(10):
                 self._emit(Particle(
                     "puff", lx + self.rng.uniform(-14, 14),
@@ -2282,10 +2329,13 @@ class Game:
             self.shake_t = max(self.shake_t, 0.35)
             # A burnt pot is a failed round: never carry the layer over.
             self.clear_title = "おしい！"
-            self.clear_sub = "おたからが とばされた！"
+            self.clear_sub = ("おたからが とばされた！" if lost > 0
+                              else "また ちょうせんしてね！")
             self.clear_bonus = 0
             self.clear_t = CLEAR_TIME
             self.msg = None
+            if jp_fail:
+                self.jp_gauge = 0          # a failed JP is spent: no re-entry
             self._clear_balls()
             if self.stage + 1 > self.best_stage:
                 self.best_stage = self.stage + 1
@@ -2312,18 +2362,6 @@ class Game:
                 if b.timer <= 0.0:
                     b.state = "done"
                     self._spawn_puff(b.x, SLOT_Y + 5, GRAY, 3)
-            elif b.state == "magma":
-                b.timer -= dt
-                b.y += min(8.0 * dt, max(0.0, (SLOT_Y + 9.0) - b.y))
-                if self.frame % 4 == 0:
-                    self._emit(Particle(
-                        "spark", b.x + self.rng.uniform(-7, 7),
-                        SLOT_Y + 10, self.rng.uniform(-8, 8),
-                        self.rng.uniform(-36, -18), 0.4,
-                        self.rng.choice((YELLOW, PINK)), size=2))
-                if b.timer <= 0.0:
-                    self._finish_magma(b)
-                    b.state = "done"
         self.balls = [b for b in self.balls if b.state != "done"]
 
     def _clear_balls(self):
@@ -2504,6 +2542,14 @@ class Game:
         return self
 
     def _update_title(self, dt, inp):
+        # Guard: taps right after the title appears (or a stream of rapid taps)
+        # never start the game by accident.
+        if self.title_guard > 0.0:
+            if inp.pressed or inp.held or inp.confirm:
+                self.title_guard = max(self.title_guard, TITLE_TAP_HOLD)
+            else:
+                self.title_guard = max(0.0, self.title_guard - dt)
+            return
         if inp.pressed:
             if _in(inp.px, inp.py, TITLE_SOUND_BTN):
                 self.toggle_sound()
@@ -2574,6 +2620,9 @@ class Game:
                 self.toggle_sound()
             elif _in(inp.px, inp.py, PAUSE_BTN):
                 self.pause()
+            elif _in(inp.px, inp.py, HOME_BTN):
+                self.to_title()
+                return
             elif _in(inp.px, inp.py, COLLECT_BTN):
                 self.collect()
             elif _in(inp.px, inp.py, BOOST_BTN):
@@ -2643,16 +2692,13 @@ class Game:
                     and self.pot > 0):
                 return ("とる！で かんりょう", YELLOW)
             if self.pot > 0:
-                return ("ぜんぶ ほってから とる！", YELLOW)
+                return ("ぜんぶ ほって とる！", YELLOW)
             if self.balls:
                 return ("コロコロ ほってるよ", CREAM)
             bh = self._boost_hint()
             if bh:
                 return bh
             return ("JP！ たからを ほれ！", YELLOW)
-        grace = any(b.state == "magma" for b in self.balls)
-        if grace and self.pot > 0:
-            return ("いそいで とる！", PINK)
         if self.total_count > 0 and self.found_count >= self.total_count and self.pot > 0:
             return ("とる！で かんりょう", YELLOW)
         if self.pot > 0:
@@ -2851,7 +2897,7 @@ class Game:
             pyxel.pset(px - 1, py - 2, WHITE)
 
         # warning signs above magma slots while there is something to lose
-        danger = self.pot > 0 or any(b.state == "magma" for b in self.balls)
+        danger = self.pot > 0
         if danger and (int(self.t * 6.0) % 2 == 0):
             for i in self.magma:
                 cx = SLOT_X0 + i * SLOT_W + SLOT_W // 2
@@ -2999,12 +3045,19 @@ class Game:
         # JP gauge / bonus-round status row
         if self.mode == "jp":
             col = YELLOW if int(self.t * 4.0) % 2 == 0 else WHITE
-            jp_text(35, 272, "JPチャレンジ中！", col)
+            jp_text(35, 272, "ダブルアップ ×%d" % self.jp_mult, col)
         else:
             self._draw_jp_gauge()
 
         self._draw_boost_button()
+        self._draw_home_button()
         self._draw_collect_button()
+
+    def _draw_home_button(self):
+        x, y, w, h = HOME_BTN
+        pyxel.rect(x, y, w, h, BLACK)
+        pyxel.rectb(x, y, w, h, SLATE)
+        blit("ic_home", x + 3, y + 2)
 
     def _draw_boost_button(self):
         x, y, w, h = BOOST_BTN
@@ -3054,8 +3107,8 @@ class Game:
 
     def _draw_collect_button(self):
         x, y, w, h = COLLECT_BTN
-        enabled = self.pot > 0 and self.clear_t <= 0.0
-        warning = self.pot > 0 and any(b.state == "magma" for b in self.balls)
+        enabled = self.pot > 0 and self.clear_t <= 0.0 and not self.balls
+        warning = False                 # no magma grace any more
         boff = 0
         if warning:
             flash = int(self.t * 10.0) % 2 == 0
@@ -3292,7 +3345,7 @@ class Game:
         lines = (
             ("がめんを タップ！", "バケツの いちから", "たまが おちて ほるよ！"),
             ("「とる！」を おすと", "おたからが", "メダルに なって つぎへ！"),
-            ("あかい あなは キケン！", "おちるまえに", "「とる！」を おしてね"),
+            ("あかい あなは キケン！", "おちたら すぐに", "「おしい！」だよ"),
         )
         for i, cy in enumerate(TUTORIAL_CARD_YS):
             self._draw_tutorial_card(i, cy, lines[i])

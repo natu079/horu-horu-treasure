@@ -13,9 +13,12 @@
 
 **ラウンド（ステージ）の ルール**：1ステージ ＝ 1ラウンドです。
 
+- **「とる！」は ボールが おちつくまで おせません**：`collect()` は `self.balls` が 空でないと 0を かえして 拒否（`_draw_collect_button()` も おなじ）。ボールが あなで しずみきる（`NORMAL_SINK`）と `balls` が 空に なります。
 - 「とる！」（`collect()`）を おすと、その ラウンドは **即終了**（`clear_t = CLEAR_TIME` の バナー）。ぜんぶの おたからを あつめていた ときだけ ステージクリア＋ボーナス、とちゅうなら「おたからゲット！」（ボーナスなし）。
-- まぐまで おたからが とばされた とき（`_finish_magma()`）も **即終了**（「おしい！」バナー）。とばされた ぶんは ロスト。
+- **まぐまは ゆうよなし**：`_capture_ball()` で まぐまの スロットに 入った ボールは その場で `_finish_magma()`（「おしい！」バナー、`clear_t = CLEAR_TIME`）。`MAGMA_GRACE` と `Ball.state == "magma"` は ありません。`mode == "stage"` で `pot == 0` の ときだけ セーフ（`_finish_magma()` の else、ラウンドは つづく）。JPでは `pot == 0` でも ラウンド終了。
 - バナーが おわると `_next_stage()` → `_after_bonus()` が **① JPチャレンジ（`jp_ready()`）→ ② つぎの ちかい（`_advance_to_next_stage()`）** を じゅんに さばきます。
+- **タイトルの タップよけ**：`title_guard`（`TITLE_GUARD_TIME = 0.6` 秒）。`to_title()`・`finish_tutorial()` で タイトルに 入る たびに セットし、`_update_title()` は `title_guard > 0` の あいだ 入力を すてます。ガード中に タップが あると `TITLE_TAP_HOLD = 0.35` 秒 まで のばすので、れんぞくタップでは はじまりません（`TITLE_GUARD_TIME` 以上 手を とめると つぎの タップで はじまる）。
+- **プレイ中から タイトルへ**：`HOME_BTN`（下バーの いえアイコン）→ `to_title()`。ポーズの「タイトルへ」も おなじ。
 - **ラウンドは もちこしません**：`_advance_to_next_stage()` が `gen_stage(stage + 1)` で あたらしい 土・おたから・まぐまを つくります（`dig`・`pot`・`balls` は リセット）。`gen_stage()` / `gen_jp_stage()` は `clear_t` も 0に もどします。
 
 ## よくある調整
@@ -43,23 +46,28 @@ TREASURE_ROWS = (2, 15)   # おたからを うめても よい 行（0..16）
 - まぐまの かず：`magma_count(stage)`（1〜2 で 1こ、3いこう で 2こ。ラウンドが すぐ おわる ルールなので さいだい2こ）
 - クリアボーナス：`stage_bonus(stage)`（`5 + stage`）
 - ちかいの テーマ：`stage_theme(stage)`（`(stage - 1) % 4`）
-- まぐまセーブ時間：`MAGMA_GRACE`（1.3秒）
+- まぐま：`_capture_ball()` で 即 `_finish_magma()`（ゆうよ なし）。`NORMAL_SINK = 0.30` は セーフな あなに おちた ボールが しずむまでの 秒数
+- タイトル：`TITLE_GUARD_TIME = 0.60`（タイトルが でてから タップを うけつけない 秒数）、`TITLE_TAP_HOLD = 0.35`（ガード中の タップで のばす 秒数）
 
 ### JPチャレンジ（`Balance` セクション）
 
 ```python
-JP_MAX = 150                # ほった 土ブロックの かずで たまる JPゲージの 最大（1ブロック＝1）
+JP_MAX = 2000               # ほった 土ブロックの かずで たまる JPゲージの 最大（1ブロック＝1）
+JP_MULT_MAX = 8             # ダブルアップの 上限（×2 → ×4 → ×8）
 JP_BONUS = 30               # JPチャレンジ クリアの ボーナス
 JP_TREASURE_COUNTS = (("coin", 4), ("gem", 4), ("bag", 4), ("chest", 4))  # = 76まい
 JP_COLS = (2, 11)           # JPの おたからを うめる 列（0..13）
 JP_ROWS = (2, 14)           # JPの おたからを うめる 行（0..16）
 ```
 
-- JPゲージは **土ブロックを 1つ ほるごとに 1**、`_dig_around()` → `_charge_jp(1)` で たまります。`mode == "stage"` の ときだけ たまり、JPチャレンジ中や まぐまで とんだ ぶんでは たまりません。`collect()`（「とる！」）では たまりません。1ステージで だいたい 40〜110ブロック ほど ほれるので `JP_MAX = 150` は 1〜2ラウンド ていど。
+- JPゲージは **土ブロックを 1つ ほるごとに 1**、`_dig_around()` → `_charge_jp(1)` で たまります。`mode == "stage"` の ときだけ たまり、JPチャレンジ中では たまりません。`collect()`（「とる！」）では たまりません。1ステージで だいたい 40〜110ブロック ほど ほれるので `JP_MAX = 2000` は **20ステージ 前後** の ペース。
 - ゲージが `JP_MAX` に とどくと「JPチャレンジ かいほう！」の おしらせが 出て `jp_ready()` が 真。つぎの ラウンドが おわって バナーが おわると `_next_stage()` → `_after_bonus()` が よばれ、`start_jp()` → `gen_jp_stage()` で JPチャレンジに 入ります。
-- JP の おたからは `JP_COLS`×`JP_ROWS` の せまい はんいに ぎっしり うまります（16こ・64ブロック）。JPは まぐま無し（`self.magma = ()`）・ボール無料（`ball_cost()` が 0）です。
-- JP も ふつうの ラウンドと 同じルール：`collect()` で ラウンド終了。ぜんぶ あつめて おすと `JP_BONUS` と `stats["jp_clears"]`、とちゅうで おすと ボーナスなし。どちらでも `jp_gauge = 0`。バナーの 文字は `clear_title`（大きな 文字）と `clear_sub`（小さい 文字：`"JPボーナス +30"` / `"メダル +12"` / `"ボーナス +6"` / `"おたからが とばされた！"`）に 入れます（`_draw_clear_banner()` が つかう）。
-- JP中は ヒントが「ぜんぶ ほってから とる！」に かわります（`_hint()`）。
+- **JPは ダブルアップ**：`gen_jp_stage()` は `magma = ()`・`jp_mult = 1` で はじまり、ボール無料（`ball_cost()` が 0）、16こ・64ブロック（76まい）の おたから。
+  - セーフな あな（または まぐまガードの ボール）に おちると `_capture_ball()` → `_jp_safe_landing(slot)`：**おちた スロットを `magma` に くわえ**、`pot *= 2`・`jp_mult = min(JP_MULT_MAX, jp_mult * 2)`。メッセージは `"ダブルアップ！ ×2"`（上限で `"ダブルアップ MAX ×8"`）、下バーは `"ダブルアップ ×%d"`、サウンドは `SND_JP_READY`。
+  - まぐまに おちると `_finish_magma()` で **即「おしい！」**（`pot` は ロスト、`jp_gauge = 0`、`pot == 0` でも 終了）。そのまま つぎの ちかいへ。
+  - `collect()` で ラウンド終了。ぜんぶ あつめて おすと `JP_BONUS` と `stats["jp_clears"]`、とちゅうで おすと ボーナスなし。どちらでも `jp_gauge = 0`。バナーの 文字は `clear_title`（大きな 文字）と `clear_sub`（小さい 文字：`"JPボーナス +30"` / `"メダル +12"` / `"ボーナス +6"` / `"おたからが とばされた！"` / `"また ちょうせんしてね！"`）に 入れます（`_draw_clear_banner()` が つかう）。
+  - おたからの かち（`_find_treasure()`）は 倍率を かけません（ポット全体を 着地時に 2ばいする）。
+  - JPの 倍率・まぐまは セーブしません（JPの とちゅうは 保存しない）。
 - クリア後の ながれは `_next_stage()` → `_after_bonus()` に まとめて あります：**① JPゲージが 満タンなら JPチャレンジ → ② つぎの ちかい（`_advance_to_next_stage()`）**。ミニゲームは ありません（`CATCH_*` / `CHEST_*` / `MINI_*` の定数と `_update_minigame()` などは 削除済み）。
 - こうげき力・ごほうびを かえたら `tests/test_sim.py` の `JPGaugeTests` / `JPChallengeTests` も あわせて 見なおしてください。
 
@@ -85,7 +93,7 @@ HATS = (                    # カプセルトイの 景品（0 は「なし」�
 
 - **ブースト**は 画面下の アイコンボタン `BOOST_BTN`（`_draw_bottombar()` の JPゲージの みぎ、30×15）を おすと `open_boost()` で `screen="boost"` に なり、`_draw_boost()` の おみせが ひらきます（ポーズと 同じく ゲームは とまります）。ボタンの アイコンは `ic_boost`（いなずま・ふだん）／`ic_power`（パワフルボール）／`ic_guard`（まぐまガード）で、両方 セットずみなら 2つ ならべて ひょうじします（`SPRITE_ART`、11×11）。おみせの カードも `_draw_boost_card()` が 左に アイコン、右に 2行の 文字を 描きます。`buy_boost("power" | "guard")` が メダルを へらして `boost_power` / `boost_guard` を 立てます。`drop_ball()` が つぎの ボールを つくるときに `Ball.power` / `Ball.guard` へ うつし、フラグを おろします（1球だけ 有効）。
   - `Ball.power`: `_step_ball()` → `_dig_around(b.x, b.y, BOOST_DIG_RADIUS)`。`_dig_around()` は 半径から `span = int(radius // CELL) + 1` を もとめて セルを しらべます。
-  - `Ball.guard`: `_capture_ball()` で まぐまの スロットでも `state="normal"` に して セーフ（ミントの きらきら＋`SND_SAFE`）。`magma` の 猶予（`state="magma"`）には なりません。
+  - `Ball.guard`: `_capture_ball()` で まぐまの スロットでも `state="normal"` に して セーフ（ミントの きらきら＋`SND_SAFE`）。JPで つかえば `_jp_safe_landing()` も よばれて ダブルアップできます。
   - ブーストは ボールを おとすまで ラウンド／ちかいを またいで のこります（`gen_stage()` は フラグを さわりません）。`to_title()` で 両方 False に もどします。ヒントは `_boost_hint()`、ボール／バケツの わっかは `_draw_field()`、ゲージの よこに ボタンが あります。
 - **カプセルトイ**は タイトルの `TITLE_CAPSULE_BTN` → `open_capsule()` で `screen="capsule"`、`_draw_capsule()` で ひょうじします。`draw_capsule()` は まだ もっていない ぼうし（`capsule_left()`）から ランダムに 1つ あたえ、`hats` に くわえて `hat` に セットします（ダブりなし・ぜんぶ もっている ときは メダルを とりません・メダル 不足も とりません）。`equip_hat(id)` で きせかえ（`0` で はずす）。`capsule_tile_rect(i)` が 0 から 6 の コレクションの マス。
   - ぼうしの ドット絵は `HAT_ART`（16×7、16進 ではなく ASCII アート、`SPRITE_ART["hat_"+name]` に とうろく）。モールの 描画は `_draw_mole(mood, x, y, hat=None)` が `mole_*` の うえに かさねます。
@@ -115,7 +123,7 @@ MAX_BALLS = 1       # ボールは 1こずつ（ころがっている あいだ�
 - 左右のはしの ピン（`x=16` と `x=164`、たて 4本ずつ）は **壁ガード**：バケツを レールの はし（`launcher_x=18` / `162`）で おとしても、そのまま 壁ぞいに おちず フィールドの なかへ はねかえります。`PEGS` の いちを かえる ときは この ガードを のこしてください（`GeometryAndBalanceTests.test_wall_guard_pegs_block_edge_slips` と `PhysicsTests.test_edge_drops_bounce_in_and_dig_plenty` が 確認します）。
 - ボールの 見た目は `_draw_field()` の `pyxel.circ(bx, by, 7, NAVY)` / `circ(6, WHITE)`。`BALL_R` を かえるなら 描画の 半径・`SLOT_W`（あなの ひろさ）・ピン間隔も いっしょに 見なおします。
 - 掘り判定は `Game._dig_around()`、ピン反射は `Game._step_ball()`。
-- 物理を 大きく かえたら、`tests/test_sim.py` の `PhysicsTests` と `BotBalanceTests` を まわして、**1球の ころがり時間（目安 3〜7秒）・掘る わりあい（目安 20〜35%）・1ラウンドの 球数（目安 1〜4球）** を 見直してください。標準構成では 平均 約4.3秒・約30%（はしから おとしても 同じくらい）・ボットの 1ラウンドは 1〜2球 ていど（`とる！` の めやす `pot >= 5`、たまに 150ブロック ほって JPチャレンジに 入る）です。
+- 物理を 大きく かえたら、`tests/test_sim.py` の `PhysicsTests` と `BotBalanceTests` を まわして、**1球の ころがり時間（目安 3〜7秒）・掘る わりあい（目安 20〜35%）・1ラウンドの 球数（目安 1〜4球）** を 見直してください。標準構成では 平均 約4.3秒・約30%（はしから おとしても 同じくらい）・ボットの 1ラウンドは 1〜2球 ていど（`とる！` の めやす `pot >= 5`、まぐまは ゆうよなしなので ときどき「おしい！」に なる）です。
 
 ### レイアウトを かえる（`Layout`）
 
@@ -216,8 +224,8 @@ python3 tests/test_sim.py
 
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
-- `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：`pot >= 5` か まぐまの ピンチで 「とる！」→ 1ラウンドで プラス収支・つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまで とばされて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
-- 138件 すべて 通ることを 確認してから コミットしてください。
+- `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：ボールが おちついて `pot >= 5` なら 「とる！」（まぐまは ゆうよなしなので、ときどき「おしい！」に なる）→ どちらでも つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまに おちて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
+- 145件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 
