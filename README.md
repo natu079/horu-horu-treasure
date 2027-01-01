@@ -33,6 +33,22 @@ python3 -m http.server 8000 --directory dist
 `dist/` に `index.html`・`sw.js`・アイコン・`manifest.json` が生成されます（`dist/` は `.gitignore` 済み）。
 `main` ブランチに push すると GitHub Actions（`.github/workflows/pages.yml`）がテスト・ビルド・GitHub Pages 公開を行います。
 
+### Tailscale 経由で遊ぶ
+
+同じ tailnet に入っている iPad・iPhone などから、何もインストールせずにそのまま遊べます（この PC で常駐中）。
+
+- IP で開く：<http://100.69.35.83:8094/>
+- MagicDNS 名で開く：<http://tarosuke079-laptop.tail0332e9.ts.net:8094/>
+
+自分で起動するとき：
+
+```sh
+bash scripts/build_web.sh
+python3 -m http.server 8094 --bind 0.0.0.0 --directory dist
+```
+
+この作業環境では、systemd ユーザーサービス `horu-horu-treasure-web.service` として常駐させています（`systemctl --user status horu-horu-treasure-web` / `restart`）。`dist/` を作りなおしただけなら再起動は不要です。Tailscale の HTTPS（`tailscale serve`）を有効にすると、HTTPS 経由で PWA のオフラインキャッシュ（サービスワーカー）も使えるようになります。
+
 ### デスクトップ版
 
 ```sh
