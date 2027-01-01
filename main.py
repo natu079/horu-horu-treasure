@@ -88,7 +88,7 @@ HUD_POT = (55, 3, 50, 16)
 SOUND_BTN = (147, 4, 14, 14)
 PAUSE_BTN = (163, 4, 14, 14)
 COLLECT_BTN = (10, 285, 160, 30)
-BOOST_BTN = (140, 271, 36, 15)           # opens the boost shop (bottom bar)
+BOOST_BTN = (146, 271, 30, 15)           # icon button: opens the boost shop
 
 # Title screen buttons
 TITLE_START_BTN = (14, 150, 138, 40)
@@ -1356,12 +1356,55 @@ HAT_ART = {
     ),
 }
 
+IC_BOOST = (
+    ".....nn....",
+    "....nyn....",
+    "...nyn.....",
+    "..nyn......",
+    ".nyyyyn....",
+    "..nnnyyn...",
+    ".....nyn...",
+    "....nyn....",
+    "...nyn.....",
+    "...nn......",
+    "...........",
+)
+
+IC_POWER = (
+    "...nnnnn...",
+    "..nyyyyyn..",
+    ".nywwwwwyn.",
+    "nywwwwwwwyn",
+    "nywwwwwwwyn",
+    "nywwwwwwwyn",
+    "nywwwwwwwyn",
+    ".nywwwwwyn.",
+    "..nyyyyyn..",
+    "...nnnnn...",
+    "...........",
+)
+
+IC_GUARD = (
+    ".nnnnnnnnn.",
+    "ngggggggggn",
+    "ngwwggggggn",
+    "ngwwggggggn",
+    "ngggggggggn",
+    "ngggggggggn",
+    ".ngggggggn.",
+    "..ngggggn..",
+    "...ngggn...",
+    "....ngn....",
+    ".....n.....",
+)
+
 SPRITE_ART = {
     "mole_normal": MOLE_NORMAL, "mole_happy": MOLE_HAPPY,
     "mole_worried": MOLE_WORRIED, "mole_sad": MOLE_SAD,
     "coin": COIN, "gem": GEM, "bag": BAG, "chest": CHEST,
     "spk_on": SPK_ON, "spk_off": SPK_OFF, "pause": PAUSE_ICON,
     "warn": WARN_ICON,
+    "ic_boost": IC_BOOST, "ic_power": IC_POWER, "ic_guard": IC_GUARD,
 }
 for _hname, _hrows in HAT_ART.items():
     SPRITE_ART["hat_" + _hname] = _hrows
@@ -2583,11 +2626,11 @@ class Game:
     # ---- hint text ---------------------------------------------------------
     def _boost_hint(self):
         if self.boost_power and self.boost_guard:
-            return ("パワー＋ガード セット！", MINT)
+            return ("パワー＋ガード！", MINT)
         if self.boost_power:
-            return ("パワーボール セット！", MINT)
+            return ("パワーボール！", MINT)
         if self.boost_guard:
-            return ("まぐまガード セット！", MINT)
+            return ("まぐまガード！", MINT)
         return None
 
     def _hint(self):
@@ -2967,12 +3010,20 @@ class Game:
         x, y, w, h = BOOST_BTN
         if self.boost_power or self.boost_guard:
             flash = int(self.t * 8.0) % 2 == 0
-            fill, border, tcol = (MINT if flash else YELLOW), WHITE, NAVY
+            fill, border = (MINT if flash else YELLOW), WHITE
         else:
-            fill, border, tcol = SLATE, CREAM, CREAM
+            fill, border = SLATE, CREAM
         pyxel.rect(x, y, w, h, fill)
         pyxel.rectb(x, y, w, h, border)
-        jp_text(x + w // 2, y + 2, "ブースト", tcol, align="center")
+        if self.boost_power and self.boost_guard:
+            blit("ic_power", x + 3, y + 2)
+            blit("ic_guard", x + 16, y + 2)
+        elif self.boost_power:
+            blit("ic_power", x + (w - 11) // 2, y + 2)
+        elif self.boost_guard:
+            blit("ic_guard", x + (w - 11) // 2, y + 2)
+        else:
+            blit("ic_boost", x + (w - 11) // 2, y + 2)
 
     def _draw_jp_gauge(self):
         gx, gy = 35, 272
@@ -2983,8 +3034,8 @@ class Game:
         pyxel.rect(gx, gy, 20, 12, badge)
         pyxel.rectb(gx, gy, 20, 12, BROWN)
         jp_text(gx + 10, gy, "JP", NAVY, align="center")
-        # gauge bar (shorter: the boost button sits to its right)
-        bx, by, bw, bh = gx + 23, gy + 3, 78, 6
+        # gauge bar (the boost icon button sits to its right)
+        bx, by, bw, bh = gx + 23, gy + 3, 84, 6
         pyxel.rect(bx, by, bw, bh, BLACK)
         if full:
             border = WHITE
@@ -3334,17 +3385,17 @@ class Game:
         pyxel.rectb(11, 41, 158, 226, SLATE)
         draw_big_text(WIDTH // 2, 48, "ブースト", YELLOW, outline=BLACK,
                       shadow=BLACK, align="center")
-        jp_text(WIDTH // 2, 72, "つぎの 1だまだけ パワーアップ", CREAM,
+        jp_text(WIDTH // 2, 72, "つぎの 1だまに つかえる", CREAM,
                 align="center")
         jp_text(WIDTH // 2, 86, "メダル %sまい" % fmt_num(self.medals),
                 YELLOW, align="center")
 
         self._draw_boost_card(BOOST_POWER_BTN, "パワフルボール",
                               BOOST_POWER_COST, self.boost_power,
-                              "ほる はんいが ひろい！", YELLOW)
+                              "ほる はんい アップ！", YELLOW, "ic_power")
         self._draw_boost_card(BOOST_GUARD_BTN, "まぐまガード",
                               BOOST_GUARD_COST, self.boost_guard,
-                              "まぐまでも セーフ！", MINT)
+                              "まぐまでも セーフ！", MINT, "ic_guard")
 
         x, y, w, h = BOOST_CLOSE_BTN
         pyxel.rect(x + 1, y + 2, w, h, BLACK)
@@ -3355,7 +3406,7 @@ class Game:
         jp_text(WIDTH // 2, 243, "ブーストは つぎの 1だまだけ", CREAM,
                 align="center")
 
-    def _draw_boost_card(self, rect, name, cost, armed, effect, accent):
+    def _draw_boost_card(self, rect, name, cost, armed, effect, accent, icon):
         x, y, w, h = rect
         pyxel.rect(x + 1, y + 2, w, h, BLACK)
         if armed:
@@ -3363,14 +3414,16 @@ class Game:
             line1, line2 = name, "セットずみ！"
         elif self.medals >= cost:
             fill, border, tcol, scol = NAVY, accent, CREAM, CREAM
-            line1, line2 = "%s  %dまい" % (name, cost), effect
+            line1, line2 = "%s %dまい" % (name, cost), effect
         else:
             fill, border, tcol, scol = SLATE, GRAY, LGRAY, LGRAY
-            line1, line2 = "%s  %dまい" % (name, cost), effect
+            line1, line2 = "%s %dまい" % (name, cost), effect
         pyxel.rect(x, y, w, h, fill)
         pyxel.rectb(x, y, w, h, border)
-        jp_text(x + w // 2, y + 8, line1, tcol, align="center")
-        jp_text(x + w // 2, y + 23, line2, scol, align="center")
+        blit(icon, x + 9, y + (h - 11) // 2)
+        tx = x + 26 + (w - 30) // 2
+        jp_text(tx, y + 8, line1, tcol, align="center")
+        jp_text(tx, y + 23, line2, scol, align="center")
 
     # ---- capsule toy screen ------------------------------------------------
     def _draw_capsule(self):
@@ -3452,7 +3505,7 @@ class Game:
         pyxel.rectb(x, y, w, h, WHITE)
         jp_text(x + w // 2, y + 9, "もどる", NAVY, align="center")
 
-        jp_text(WIDTH // 2, 300, "ぼうしを あつめて きせかえよう！", CREAM,
+        jp_text(WIDTH // 2, 300, "ぼうしを あつめて きせかえ！", CREAM,
                 align="center")
 
 

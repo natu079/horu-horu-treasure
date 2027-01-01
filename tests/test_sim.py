@@ -1620,7 +1620,7 @@ class BoostTests(Base):
         self.click(BOOST_POWER)
         self.assertEqual(g.medals, 20 - m.BOOST_POWER_COST)
         self.assertTrue(g.boost_power)
-        self.assertEqual(g._hint(), ("パワーボール セット！", m.MINT))
+        self.assertEqual(g._hint(), ("パワーボール！", m.MINT))
         # cannot arm the same boost twice
         self.click(BOOST_POWER)
         self.assertEqual(g.medals, 20 - m.BOOST_POWER_COST)
@@ -1668,7 +1668,7 @@ class BoostTests(Base):
         self.click(BOOST_POWER)
         self.assertEqual(g.medals, 0)
         self.assertTrue(g.boost_power and g.boost_guard)
-        self.assertEqual(g._hint(), ("パワー＋ガード セット！", m.MINT))
+        self.assertEqual(g._hint(), ("パワー＋ガード！", m.MINT))
         self.assertFalse(g.buy_boost("guard"))         # already armed
         self.assertEqual(g.medals, 0)
         g.boost_power = g.boost_guard = False
@@ -1755,6 +1755,43 @@ class BoostTests(Base):
             self.assertGreaterEqual(r[0], 0)
             self.assertLessEqual(r[0] + r[2], m.WIDTH)
             self.assertLessEqual(r[1] + r[3], m.HEIGHT)
+
+    def test_new_ui_texts_fit_and_boost_icons_exist(self):
+        # boost shop: header / subtitle / note inside the 164px panel
+        for s in ("つぎの 1だまに つかえる", "メダル 999まい",
+                  "ブーストは つぎの 1だまだけ"):
+            self.assertLessEqual(m.jp_width(s), 164 - 8, s)
+        for s in ("ブースト", "カプセル"):
+            self.assertLessEqual(len(s) * m.BIG_ADVANCE, m.WIDTH - 8, s)
+        # boost cards: text column right of the 11px icon
+        card_text_w = 144 - 30
+        for s in ("パワフルボール 5まい", "ほる はんい アップ！",
+                  "まぐまガード 3まい", "まぐまでも セーフ！",
+                  "パワフルボール", "まぐまガード", "セットずみ！"):
+            self.assertLessEqual(m.jp_width(s), card_text_w, s)
+        # bottom-bar hints stay inside the hint area (35..176)
+        for s in ("パワーボール！", "まぐまガード！",
+                  "パワー＋ガード！", "JPチャレンジ中！"):
+            self.assertLessEqual(35 + m.jp_width(s), m.BOOST_BTN[0] - 2, s)
+        # capsule screen texts stay inside the screen (and the footer has margin)
+        for s in ("1かい 10まい", "あつめた かず", "いまの ぼうし",
+                  "カプセルを まわしてね！", "まわす  10まい", "コンプリート！",
+                  "メダルが たりないよ", "ぜんぶ あつめたよ！", "まだ もってないよ"):
+            self.assertLessEqual(m.jp_width(s), 176, s)
+        self.assertLessEqual(m.jp_width("ぼうしを あつめて きせかえ！"), 172)
+        for name, text in m.HATS:
+            self.assertLessEqual(m.jp_width(text), 90, text)
+            if name != "none":
+                self.assertLessEqual(m.jp_width(text + " ゲット！"), 176, text)
+                self.assertLessEqual(m.jp_width(text + " に したよ"), 176, text)
+        # boost icons are 11x11 sprites that fit in the bottom-bar button
+        for icon in ("ic_boost", "ic_power", "ic_guard"):
+            self.assertIn(icon, m.SPRITE_ART)
+            rows = m.SPRITE_ART[icon]
+            self.assertEqual((len(rows[0]), len(rows)), (11, 11), icon)
+        self.assertGreaterEqual(m.BOOST_BTN[2], 11)
+        self.assertGreaterEqual(m.BOOST_BTN[3], 11 + 2)
+        self.assertGreaterEqual(m.BOOST_BTN[2], 11 * 2 + 6)   # both icons fit
 
 
 class CapsuleTests(Base):

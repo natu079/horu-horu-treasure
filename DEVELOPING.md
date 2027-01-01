@@ -83,7 +83,7 @@ HATS = (                    # カプセルトイの 景品（0 は「なし」�
 )
 ```
 
-- **ブースト**は 画面下の `BOOST_BTN`（`_draw_bottombar()` の JPゲージの みぎ）を おすと `open_boost()` で `screen="boost"` に なり、`_draw_boost()` の おみせが ひらきます（ポーズと 同じく ゲームは とまります）。`buy_boost("power" | "guard")` が メダルを へらして `boost_power` / `boost_guard` を 立てます。`drop_ball()` が つぎの ボールを つくるときに `Ball.power` / `Ball.guard` へ うつし、フラグを おろします（1球だけ 有効）。
+- **ブースト**は 画面下の アイコンボタン `BOOST_BTN`（`_draw_bottombar()` の JPゲージの みぎ、30×15）を おすと `open_boost()` で `screen="boost"` に なり、`_draw_boost()` の おみせが ひらきます（ポーズと 同じく ゲームは とまります）。ボタンの アイコンは `ic_boost`（いなずま・ふだん）／`ic_power`（パワフルボール）／`ic_guard`（まぐまガード）で、両方 セットずみなら 2つ ならべて ひょうじします（`SPRITE_ART`、11×11）。おみせの カードも `_draw_boost_card()` が 左に アイコン、右に 2行の 文字を 描きます。`buy_boost("power" | "guard")` が メダルを へらして `boost_power` / `boost_guard` を 立てます。`drop_ball()` が つぎの ボールを つくるときに `Ball.power` / `Ball.guard` へ うつし、フラグを おろします（1球だけ 有効）。
   - `Ball.power`: `_step_ball()` → `_dig_around(b.x, b.y, BOOST_DIG_RADIUS)`。`_dig_around()` は 半径から `span = int(radius // CELL) + 1` を もとめて セルを しらべます。
   - `Ball.guard`: `_capture_ball()` で まぐまの スロットでも `state="normal"` に して セーフ（ミントの きらきら＋`SND_SAFE`）。`magma` の 猶予（`state="magma"`）には なりません。
   - ブーストは ボールを おとすまで ラウンド／ちかいを またいで のこります（`gen_stage()` は フラグを さわりません）。`to_title()` で 両方 False に もどします。ヒントは `_boost_hint()`、ボール／バケツの わっかは `_draw_field()`、ゲージの よこに ボタンが あります。
@@ -217,7 +217,7 @@ python3 tests/test_sim.py
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
 - `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：`pot >= 5` か まぐまの ピンチで 「とる！」→ 1ラウンドで プラス収支・つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまで とばされて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
-- 137件 すべて 通ることを 確認してから コミットしてください。
+- 138件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 
