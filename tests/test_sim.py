@@ -68,7 +68,9 @@ class Base(unittest.TestCase):
         return g
 
     def drop(self, x=90):
-        return self.click((x, 120))
+        """Put the bucket at x, then tap the field (drops from the bucket)."""
+        self.g.launcher_x = float(x)
+        return self.click((90, 120))
 
     def wait_balls_done(self, limit=1400):
         g = self.g
@@ -569,31 +571,53 @@ class DropTests(Base):
         self.assertEqual(g.balls, [])
         self.assertEqual(g.medals, m.START_MEDALS)
 
-    def test_launcher_follows_pointer_over_field(self):
-        g = self.start_play()
-        g.update(DT, Inp(px=40, py=100))
-        self.assertAlmostEqual(g.launcher_x, 40.0)
-        g.update(DT, Inp(px=10, py=100))    # clamped to the rail ends
-        self.assertAlmostEqual(g.launcher_x, m.FIELD_X + 14)
-        g.update(DT, Inp(px=172, py=100))
-        self.assertAlmostEqual(g.launcher_x, m.FIELD_RIGHT - 14)
-
-    def test_launcher_scans_when_pointer_outside_field(self):
+    def test_launcher_auto_scans_and_ignores_pointer(self):
         g = self.start_play()
         g.launcher_x = 90.0
         g.launcher_dir = 1
-        g.update(DT, Inp(px=-5, py=-5))
-        x1 = g.launcher_x
-        self.assertGreater(x1, 90.0)
-        g.launcher_x = m.FIELD_RIGHT - 14
-        g.launcher_dir = 1
-        g.update(DT, Inp(px=-5, py=-5))
-        self.assertEqual(g.launcher_dir, -1)
-        g.launcher_x = m.FIELD_X + 14
-        g.launcher_dir = -1
-        g.update(DT, Inp(px=-5, py=-5))
+        step = m.LAUNCH_SPEED * DT
+        g.update(DT, Inp(px=40, py=100))
+        self.assertAlmostEqual(g.launcher_x, 90.0 + step)
+        g.update(DT, Inp(px=150, py=100))
+        self.assertAlmostEqual(g.launcher_x, 90.0 + 2 * step)
         self.assertEqual(g.launcher_dir, 1)
+        # the pointer position never teleports the bucket
+        self.assertNotAlmostEqual(g.launcher_x, 150.0, delta=10.0)
 
+    def test_tap_drops_from_the_bucket_not_the_tap_position(self):
+        g = self.start_play()
+        g.launcher_x = 48.0
+        self.click((150, 120))                     # tap far right of the bucket
+        self.assertEqual(len(g.balls), 1)
+        self.assertAlmostEqual(g.balls[0].x, 48.0, delta=2.0)
+        # keyboard Space also drops from the bucket (its own current position)
+        g.launcher_x = 132.0
+        self.tick(3)
+        x_before = g.launcher_x
+        g.update(DT, Inp(confirm=True))
+        self.assertEqual(len(g.balls), 2)
+        self.assertAlmostEqual(g.balls[1].x, x_before, delta=2.0)
+
+    def test_launcher_bounces_at_its_ends(self):
+        g = self.start_play()
+        lo = m.FIELD_X + m.LAUNCH_MARGIN
+        hi = m.FIELD_RIGHT - m.LAUNCH_MARGIN
+        g.launcher_x = hi
+        g.launcher_dir = 1
+        g.update(DT, Inp())
+        self.assertEqual(g.launcher_dir, -1)
+        self.assertLessEqual(g.launcher_x, hi)
+        self.assertAlmostEqual(g.launcher_x, hi, delta=m.LAUNCH_SPEED * DT + 1e-6)
+        g.launcher_x = lo
+        g.launcher_dir = -1
+        g.update(DT, Inp())
+        self.assertEqual(g.launcher_dir, 1)
+        self.assertGreaterEqual(g.launcher_x, lo)
+        # the bucket never leaves its rail range while scanning for a long time
+        for _ in range(300):
+            self.tick()
+            self.assertGreaterEqual(g.launcher_x, lo - 1e-6)
+            self.assertLessEqual(g.launcher_x, hi + 1e-6)
 
 # ---------------------------------------------------------------------------
 

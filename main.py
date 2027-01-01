@@ -69,12 +69,17 @@ FIELD_RIGHT = FIELD_X + FIELD_W          # 174
 FIELD_BOTTOM = FIELD_Y + FIELD_H         # 252
 FIELD_RECT = (FIELD_X, FIELD_Y, FIELD_W, FIELD_H)
 
-DIRT_Y0 = 32                             # top of the diggable dirt (rail is 22..32)
+DIRT_Y0 = 44                             # top of the diggable dirt (rail/bucket strip is 22..44)
 CELL = 12                                # big chunky dirt blocks
-COLS, ROWS = 14, 17                      # 14*12 = 168, 17*12 = 204
+COLS, ROWS = 14, 16                      # 14*12 = 168, 16*12 = 192 (one row fewer than before)
 SLOT_Y = DIRT_Y0 + ROWS * CELL           # 236: slot mouths start here
 SLOT_H = FIELD_BOTTOM - SLOT_Y           # 16
 SLOT_X0, SLOT_W, NSLOTS = 6, 28, 6       # 6 slots -> 6..174
+
+# The big drop bucket scans left/right on the rail above the dirt.  A tap
+# anywhere on the field drops the ball from wherever the bucket is right now.
+LAUNCH_MARGIN = 18                       # keeps the 34px-wide bucket inside the field
+LAUNCH_SPEED = 96.0                      # px/s
 
 # HUD pills and buttons
 HUD_BANK = (2, 3, 50, 16)
@@ -108,7 +113,7 @@ POT_ICON_POS = (HUD_POT[0] + 7, HUD_POT[1] + 8)
 # ---------------------------------------------------------------------------
 BALL_R = 6.5
 PEG_R = 3.2
-BALL_START_Y = 30.0
+BALL_START_Y = 36.0
 GRAVITY = 240.0
 PEG_REST = 0.50
 PEG_FRICTION = 0.97
@@ -128,7 +133,7 @@ def _make_pegs():
     # Wide 34px spacing: the bigger ball rolls between the pegs instead of
     # ricocheting forever.
     pegs = []
-    for ri, y in enumerate((50, 76, 102, 128, 154, 180, 206)):
+    for ri, y in enumerate((62, 88, 114, 140, 166, 192, 218)):
         xs = (24, 57, 90, 123, 156) if ri % 2 == 0 else (40.5, 73.5, 106.5, 139.5)
         for x in xs:
             pegs.append((float(x), float(y)))
@@ -185,7 +190,7 @@ TREASURE_SIZES = {"coin": (2, 1), "gem": (2, 2), "bag": (2, 2), "chest": (3, 2)}
 TREASURE_SCALE = {"coin": 1.5, "gem": 3.0, "bag": 3.0, "chest": 3.0}
 CHEST_MINI_SIZE = (2, 2)   # the hidden chest of たからばこアタック is a 2x2
 TREASURE_COLS = (2, 11)    # inclusive cell range where treasures may hide
-TREASURE_ROWS = (2, 15)
+TREASURE_ROWS = (2, 14)    # top-left cell range (16 dirt rows: 0..15)
 
 # Four rotating underground themes: (stage - 1) % 4
 THEMES = (
@@ -1414,8 +1419,6 @@ class Game:
         self.clear_bonus = 0
         self.shake_t = 0.0
         self.allow_t = 0.0
-        self.last_pointer_x = -1.0
-        self.last_pointer_y = -1.0
         self.gen_stage(self.stage)
 
         _ensure_sprites()
@@ -2307,8 +2310,6 @@ class Game:
             dt = DT
         if inp is None:
             inp = self.read_input()
-        self.last_pointer_x = inp.px
-        self.last_pointer_y = inp.py
         if self.screen != "pause":
             self.t += dt
         self.frame += 1
@@ -2376,7 +2377,7 @@ class Game:
             elif _in(inp.px, inp.py, COLLECT_BTN):
                 self.collect()
             elif _in(inp.px, inp.py, FIELD_RECT):
-                self.drop_ball(inp.px)
+                self.drop_ball(None)       # always from the bucket's position
         elif inp.confirm:
             self.drop_ball(None)
         if self.screen != "play":
@@ -2407,12 +2408,10 @@ class Game:
                 self.save_game()
 
     def _move_launcher(self, dt):
-        px, py = self.last_pointer_x, self.last_pointer_y
-        lo, hi = FIELD_X + 14, FIELD_RIGHT - 14
-        if FIELD_X <= px <= FIELD_RIGHT and FIELD_Y <= py <= FIELD_BOTTOM:
-            self.launcher_x = clamp(px, lo, hi)
-            return
-        nx = self.launcher_x + self.launcher_dir * 84.0 * dt
+        """The bucket always scans left/right; taps drop from its position."""
+        lo = FIELD_X + LAUNCH_MARGIN
+        hi = FIELD_RIGHT - LAUNCH_MARGIN
+        nx = self.launcher_x + self.launcher_dir * LAUNCH_SPEED * dt
         if nx >= hi:
             nx = hi
             self.launcher_dir = -1
@@ -2769,17 +2768,33 @@ class Game:
                 cx = SLOT_X0 + i * SLOT_W + SLOT_W // 2
                 blit("warn", cx - 7, SLOT_Y - 17, scale=1.6)
 
-        # rail strip + launcher cart
+        # rail strip + big auto-scanning drop bucket
         pyxel.rect(FIELD_X, FIELD_Y, FIELD_W, DIRT_Y0 - FIELD_Y, theme["rail"])
         pyxel.rect(FIELD_X, DIRT_Y0 - 1, FIELD_W, 1, BLACK)
+        rail_y = DIRT_Y0 - 3
         for x in range(FIELD_X, FIELD_RIGHT, 8):
-            pyxel.rect(x, FIELD_Y + 7, 4, 1, theme["bg_dot"])
+            pyxel.rect(x, rail_y, 4, 1, theme["bg_dot"])
+            pyxel.rect(x + 4, rail_y, 4, 1, theme["rail"])
         lx = int(round(self.launcher_x))
         kick = 1 if (self.deny_flash > 0 and int(self.t * 40) % 2 == 0) else 0
-        pyxel.rect(lx - 11 + kick, FIELD_Y + 1, 22, 7, YELLOW)
-        pyxel.rectb(lx - 11 + kick, FIELD_Y + 1, 22, 7, MAROON)
-        pyxel.rect(lx - 8 + kick, FIELD_Y + 7, 4, 2, NAVY)
-        pyxel.rect(lx + 4 + kick, FIELD_Y + 7, 4, 2, NAVY)
+        # wheels / rollers riding on the rail
+        pyxel.rect(lx - 11 + kick, rail_y - 1, 7, 4, NAVY)
+        pyxel.rect(lx + 4 + kick, rail_y - 1, 7, 4, NAVY)
+        pyxel.rect(lx - 9 + kick, rail_y, 3, 2, SLATE)
+        pyxel.rect(lx + 6 + kick, rail_y, 3, 2, SLATE)
+        # bucket base, body and rim
+        pyxel.rect(lx - 12 + kick, FIELD_Y + 17, 24, 3, BROWN)
+        pyxel.rect(lx - 12 + kick, FIELD_Y + 20, 24, 1, MAROON)
+        pyxel.rect(lx - 15 + kick, FIELD_Y + 6, 30, 11, YELLOW)
+        pyxel.rect(lx - 15 + kick, FIELD_Y + 6, 3, 11, MAROON)
+        pyxel.rect(lx + 12 + kick, FIELD_Y + 6, 3, 11, MAROON)
+        pyxel.rect(lx - 15 + kick, FIELD_Y + 6, 30, 1, CREAM)
+        pyxel.rect(lx - 17 + kick, FIELD_Y + 2, 34, 4, YELLOW)
+        pyxel.rectb(lx - 17 + kick, FIELD_Y + 2, 34, 4, MAROON)
+        pyxel.rect(lx - 12 + kick, FIELD_Y + 9, 4, 1, CREAM)
+        pyxel.rect(lx + 8 + kick, FIELD_Y + 9, 4, 1, CREAM)
+        pyxel.pset(lx - 11 + kick, FIELD_Y + 15, MAROON)
+        pyxel.pset(lx + 10 + kick, FIELD_Y + 15, MAROON)
         if self.mode == "chest":
             ready = (self.clear_t <= 0.0 and not self.balls
                      and self.mini.get("left", 0) > 0)
@@ -2787,9 +2802,15 @@ class Game:
             ready = (self.medals >= self.ball_cost()
                      and len(self.balls) < MAX_BALLS and self.clear_t <= 0.0)
         if ready:
-            pyxel.circ(lx, FIELD_Y + 4, 4, NAVY)
-            pyxel.circ(lx, FIELD_Y + 4, 3, WHITE)
-            pyxel.circ(lx - 1, FIELD_Y + 3, 1, CREAM)
+            # the next ball waiting in the bucket
+            pyxel.circ(lx, FIELD_Y + 11, 5, NAVY)
+            pyxel.circ(lx, FIELD_Y + 11, 4, WHITE)
+            pyxel.circ(lx - 1, FIELD_Y + 10, 2, CREAM)
+            pyxel.pset(lx - 3, FIELD_Y + 8, WHITE)
+        else:
+            # empty bucket: dark opening
+            pyxel.rect(lx - 13 + kick, FIELD_Y + 7, 26, 6, BLACK)
+            pyxel.rect(lx - 13 + kick, FIELD_Y + 7, 26, 1, MAROON)
 
         # balls
         for b in self.balls:
@@ -3216,7 +3237,7 @@ class Game:
                       shadow=BLACK, align="center")
 
         lines = (
-            ("がめんを タップ！", "たまが おちて", "ほりすすむよ！"),
+            ("がめんを タップ！", "バケツの いちから", "たまが おちて ほるよ！"),
             ("「とる！」を おすと", "おたからが", "メダルに なって つぎへ！"),
             ("あかい あなは キケン！", "おちるまえに", "「とる！」を おしてね"),
         )

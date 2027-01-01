@@ -93,7 +93,7 @@ MINI_RESULT_TIME = 2.4      # 結果バナーの 秒数
 ```python
 BALL_R = 6.5        # ボール 半径（大きめ）
 PEG_R = 3.2         # ピン 当たり判定 半径（見た目は 3px）
-BALL_START_Y = 30.0
+BALL_START_Y = 36.0 # 大きな バケツの そこ から
 GRAVITY = 240.0     # 重力
 PEG_REST = 0.50     # ピンでの 反発
 PEG_FRICTION = 0.97
@@ -106,7 +106,7 @@ DIG_RADIUS = 18.5   # 掘る 半径（セル中心が この円の なかなら 
 MAX_BALLS = 3       # いちどに フィールドに おける ボールの かず
 ```
 
-- ピンの いちは `_make_pegs()`：たて 7列（50, 76, …, 206）、横は 34px 間隔で 5本／4本の こうご（計32本）。ボールを 大きくしたぶん、ピンを まばらにして ピンボールのように はねつづけるのを ふせいでいます。
+- ピンの いちは `_make_pegs()`：たて 7列（62, 88, …, 218）、横は 34px 間隔で 5本／4本の こうご（計32本）。上を 1行 へらした ぶん、ピンの たて位置も +12px ずれています。ボールを 大きくしたぶん、ピンを まばらにして ピンボールのように はねつづけるのを ふせいでいます。
 - ボールの 見た目は `_draw_field()` の `pyxel.circ(bx, by, 7, NAVY)` / `circ(6, WHITE)`。`BALL_R` を かえるなら 描画の 半径・`SLOT_W`（あなの ひろさ）・ピン間隔も いっしょに 見なおします。
 - 掘り判定は `Game._dig_around()`、ピン反射は `Game._step_ball()`。
 - 物理を 大きく かえたら、`tests/test_sim.py` の `PhysicsTests` と `BotBalanceTests` を まわして、**1球の ころがり時間（目安 3〜7秒）・掘る わりあい（目安 20〜30%）・1ラウンドの 球数（目安 1〜4球）** を 見直してください。標準構成では 平均 約3.8秒・約26%・ボットの 1ラウンドは 1.5〜2.2球（`とる！` の めやす `pot >= 5`）です。
@@ -119,11 +119,12 @@ MAX_BALLS = 3       # いちどに フィールドに おける ボールの か
 | --- | --- | --- |
 | `HUD_H` | 22 | 上のHUDの 高さ |
 | `FIELD_X/Y/W/H` | 6, 22, 168, 230 | フィールド（レール＋土＋スロット） |
-| `CELL` / `COLS` / `ROWS` | 12 / 14 / 17 | 土ブロックの 大きさと かず（`COLS*CELL == FIELD_W`） |
-| `DIRT_Y0` | 32 | 土の はじまり（上 10px は レール） |
+| `CELL` / `COLS` / `ROWS` | 12 / 14 / 16 | 土ブロックの 大きさと かず（`COLS*CELL == FIELD_W`、`ROWS*CELL = 192`） |
+| `DIRT_Y0` | 44 | 土の はじまり（上 22px は バケツの レール） |
 | `SLOT_Y` / `SLOT_H` | 236 / 16 | スロットの 上端と 高さ |
 | `SLOT_X0` / `SLOT_W` / `NSLOTS` | 6 / 28 / 6 | スロットの いちと かず |
 | `COLLECT_BTN` | (10, 285, 160, 30) | 大きな「とる！」ボタン |
+| `LAUNCH_MARGIN` / `LAUNCH_SPEED` | 18 / 96.0 | バケツ（34px 巾）が レールの はしで とまる 余白と、じどうで 左右に うごく はやさ（px/秒） |
 
 - ブロックを さらに 大きくしたい：`CELL` を 13〜15 に すると `COLS*CELL` が `FIELD_W` を こえます。`FIELD_W` を 168 のままなら `COLS = FIELD_W // CELL` に あわせ、`ROWS` と `FIELD_H`・`SLOT_Y`・`FIELD_BOTTOM`・`COLLECT_BTN` の たて位置も セットで 調整します。
 - `SLOT_X0 + SLOT_W * NSLOTS == FIELD_RIGHT` を まもると スロットが きれいに ならびます。
@@ -187,7 +188,8 @@ python3 scripts/subset_font.py --big "ほるトレジャースタートわかっ
 ### タイトル・チュートリアル・ポーズの 配置
 
 - タイトル：`_draw_title()`。ロゴは 2だん（「ほるほる」y=14、「トレジャー」y=42）。スタートボタンは `TITLE_START_BTN`、あそびかたボタンは `TITLE_HOWTO_BTN`、サウンドは `TITLE_SOUND_BTN`。地面の イラストは `_draw_title()` の なかの 座標リスト。
-- チュートリアル：`_draw_tutorial()` と `_draw_tutorial_card()`。カード3まい（`TUTORIAL_CARD_YS = (40, 103, 166)`、高さ 60）。文章は 1行あたり **114px**（かな約11文字）に おさめる。OKボタンは `TUTORIAL_OK_BTN`。
+- チュートリアル：`_draw_tutorial()` と `_draw_tutorial_card()`。カード3まい（`TUTORIAL_CARD_YS = (40, 103, 166)`、高さ 60）。文章は 1行あたり **114px**（かな約11文字）に おさめる。OKボタンは `TUTORIAL_OK_BTN`。カード1は「がめんを タップ！／バケツの いちから／たまが おちて ほるよ！」、カード2の3行目は「メダルに なって つぎへ！」。
+- **落下バケツ**：`_move_launcher()` が 毎フレーム `launcher_x` を `LAUNCH_SPEED` で 左右に うごかし、はし（`FIELD_X + LAUNCH_MARGIN` 〜 `FIELD_RIGHT - LAUNCH_MARGIN`）で はんてんします。`_update_play()` の フィールド タップは `drop_ball(None)` を よび、**バケツの いまの いち**から おちます（`drop_ball(x)` に 明示的に x を わたせば その いちから おちる＝テストや ボット用）。描画は `_draw_field()` の「rail strip + big auto-scanning drop bucket」。バケツの 大きさを かえるときは `LAUNCH_MARGIN` と 描画の 巾（34px）を いっしょに 見なおします。
 - ポーズ：`_draw_pause()`。パネル (12, 44, 156, 220)、ボタンは `PAUSE_*_BTN`。
 - 画面の クリック判定は `_update_title()` / `_update_tutorial()` / `_update_pause()` / `_update_play()`。あたらしいボタンを 足すときは 描画と 判定の 両方に 追加します。
 
@@ -209,7 +211,7 @@ python3 tests/test_sim.py
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
 - `BotBalanceTests` は かんたんなボットに 実際の ラウンドを あそばせます：`pot >= 5` か まぐまの ピンチで 「とる！」→ 1ラウンドで プラス収支・つぎの ステージに すすむ／ぜんぶ あつめるまで とらない 欲張りボットは まぐまで とばされて「おしい！」→ それでも つぎの ステージに すすむ、を かくにんします（物理や バランスを 変えたときの 回帰テスト）。
-- 142件 すべて 通ることを 確認してから コミットしてください。
+- 143件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 
