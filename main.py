@@ -34,8 +34,10 @@ SAVE_KEY = "horu_horu_treasure_v1"
 SAVE_FILE = "horu_horu_treasure_save.json"
 FONT_FILE = "assets/horuhoru_j10.bdf"
 
-# Sound slots: 0-1 are the looping BGM, 10+ are sound effects.
-BGM_LEAD, BGM_BASS = 0, 1
+# Sound slots: 0-2 are the looping BGM (lead, harmony, bass), 10+ are effects.
+# The three BGM voices use channels 0-2; every effect shares channel 3.
+BGM_LEAD, BGM_HARMONY, BGM_BASS = 0, 1, 2
+SFX_CH = 3
 SND_UI = 10
 SND_DROP = 11
 SND_BOUNCE_A = 12
@@ -102,20 +104,20 @@ BANK_ICON_POS = (HUD_BANK[0] + 7, HUD_BANK[1] + 8)
 POT_ICON_POS = (HUD_POT[0] + 7, HUD_POT[1] + 8)
 
 # ---------------------------------------------------------------------------
-# Ball physics (tuned for the 168 x 204 field: ~4.4 s per ball, 13 peg hits)
+# Ball physics (big ball, tuned for the 168 x 204 field: ~3.8 s per ball)
 # ---------------------------------------------------------------------------
-BALL_R = 5.0
+BALL_R = 6.5
 PEG_R = 3.2
-BALL_START_Y = 28.0
-GRAVITY = 220.0
-PEG_REST = 0.55
+BALL_START_Y = 30.0
+GRAVITY = 240.0
+PEG_REST = 0.50
 PEG_FRICTION = 0.97
 PEG_KICK = 8.0
-WALL_REST = 0.58
+WALL_REST = 0.55
 MAX_SPEED = 200.0
 SUBSTEPS = 4
 MAX_BALL_AGE = 9.0
-DIG_RADIUS = 14.0
+DIG_RADIUS = 18.5
 DIG_RADIUS_SQ = DIG_RADIUS * DIG_RADIUS
 MAX_BALLS = 3
 MAGMA_GRACE = 1.3          # seconds to smash 「とる！」 after a ball hits magma
@@ -123,9 +125,11 @@ NORMAL_SINK = 0.30
 
 
 def _make_pegs():
+    # Wide 34px spacing: the bigger ball rolls between the pegs instead of
+    # ricocheting forever.
     pegs = []
-    for ri, y in enumerate((48, 72, 96, 120, 144, 168, 192, 216)):
-        xs = (20, 48, 76, 104, 132, 160) if ri % 2 == 0 else (34, 62, 90, 118, 146)
+    for ri, y in enumerate((50, 76, 102, 128, 154, 180, 206)):
+        xs = (24, 57, 90, 123, 156) if ri % 2 == 0 else (40.5, 73.5, 106.5, 139.5)
         for x in xs:
             pegs.append((float(x), float(y)))
     return tuple(pegs)
@@ -145,11 +149,11 @@ SPARKLE_PERIOD = 2.6       # how often a hidden treasure twinkles under the dirt
 SPARKLE_TIME = 0.46
 
 # JP gauge & JP challenge ("JPチャレンジ": a dense, magma-free gold bonus layer)
-JP_MAX = 60                # banked medals (via 「とる！」) needed to charge the gauge
+JP_MAX = 30                # banked medals (via 「とる！」) needed to charge the gauge
 JP_BONUS = 30              # clear bonus of the JP bonus layer
 JP_TREASURE_COUNTS = (("coin", 4), ("gem", 4), ("bag", 4), ("chest", 4))
-JP_COLS = (4, 9)           # dense inner area, so a JP layer is quick to dig up
-JP_ROWS = (5, 12)
+JP_COLS = (2, 11)          # dense inner area, so a JP layer is quick to dig up
+JP_ROWS = (2, 14)
 
 # Mini-game: たからばこアタック (3-ball hidden-chest hunt on the normal field)
 MINI_EVERY = 3             # a mini-game follows every 3rd cleared layer
@@ -174,6 +178,12 @@ CATCH_GROUND_Y = 248.0
 MINI_RESULT_TIME = 2.4
 
 TREASURE_VALUE = {"coin": 1, "gem": 3, "bag": 5, "chest": 10}
+# Every treasure hides under several dirt blocks: all of its blocks must be
+# dug up before the treasure comes out (just like buried treasure in the arcade).
+TREASURE_SIZES = {"coin": (2, 1), "gem": (2, 2), "bag": (2, 2), "chest": (3, 2)}
+# On-screen sprite scale for each treasure (8x8 art -> 12x12 / 24x24 px).
+TREASURE_SCALE = {"coin": 1.5, "gem": 3.0, "bag": 3.0, "chest": 3.0}
+CHEST_MINI_SIZE = (2, 2)   # the hidden chest of たからばこアタック is a 2x2
 TREASURE_COLS = (2, 11)    # inclusive cell range where treasures may hide
 TREASURE_ROWS = (2, 15)
 
@@ -222,12 +232,9 @@ def treasure_counts(stage):
 
 
 def magma_count(stage):
+    """Magma slots are capped at 2: every round ends when you cash out or burn."""
     s = max(1, int(stage))
-    if s <= 2:
-        return 1
-    if s <= 6:
-        return 2
-    return 3
+    return 1 if s <= 2 else 2
 
 
 def stage_bonus(stage):
@@ -243,34 +250,69 @@ def stage_theme(stage):
 # ---------------------------------------------------------------------------
 BGM_MML = {
     BGM_LEAD: (
-        "T126 Q64 @2 V30 "
+        "T132 Q64 @2 V24 "
         "O4 E8 G8 >C8 <G8 E8 G8 >C8 D8 "
-        "O4 E8 D8 >C8 <A8 G8 A8 G8 R8 "
-        "O4 F8 A8 >C8 <A8 F8 A8 >C8 D8 "
-        "O4 E8 D8 >C8 <B8 A8 B8 >C8 R8 "
-        "O4 E8 G8 >C8 <G8 E8 G8 >C8 D8 "
-        "O4 E8 D8 >C8 <A8 G8 A8 B8 >C8 "
+        "O4 E8 >C8 <A8 G8 A8 >C8 <G4 "
+        "O4 F8 A8 >C8 <A8 G8 A8 F4 "
+        "O4 G8 B8 >D8 <B8 G8 A8 B4 "
+        "O4 E8 G8 >C8 <G8 E8 G8 >C8 <B8 "
+        "O4 A8 >C8 E8 D8 C8 <A8 G4 "
+        "O4 D8 F8 A8 F8 G8 B8 >D8 <B8 "
+        "O4 E8 G8 >C8 <G8 E8 D8 C4 "
+        "O4 A8 F8 A8 >C8 <A8 F8 A8 >C8 "
+        "O4 >C8 <G8 E8 G8 >C8 <G8 E8 G8 "
+        "O4 A8 F8 A8 >C8 <A8 >D8 <A8 F8 "
+        "O4 G8 B8 >D8 <B8 G8 A8 B8 >D8 "
+        "O4 E8 G8 B8 >E8 <B8 G8 A8 B8 "
+        "O4 A8 >C8 E8 C8 <A8 >C8 <B8 G8 "
         "O4 F8 A8 >C8 <A8 G8 B8 >D8 <B8 "
-        "O4 >C8 <G8 E8 G8 >C8 R8 R8 R8"
+        "O4 E8 G8 >C8 <G8 E8 D8 C4"
+    ),
+    BGM_HARMONY: (
+        "T132 Q58 @1 V13 "
+        "O3 >C8 E8 G8 E8 O3 >C8 E8 G8 E8 "
+        "O3 A8 >C8 E8 C8 O3 A8 >C8 E8 C8 "
+        "O3 F8 A8 >C8 <A8 O3 F8 A8 >C8 <A8 "
+        "O3 G8 B8 >D8 <B8 O3 G8 B8 >D8 <B8 "
+        "O3 >C8 E8 G8 E8 O3 >C8 E8 G8 E8 "
+        "O3 A8 >C8 E8 C8 O3 A8 >C8 E8 C8 "
+        "O4 D8 F8 A8 F8 O3 G8 B8 >D8 <B8 "
+        "O3 >C8 E8 G8 E8 O3 >C8 E8 G8 E8 "
+        "O3 F8 A8 >C8 <A8 O3 F8 A8 >C8 <A8 "
+        "O3 >C8 E8 G8 E8 O3 >C8 E8 G8 E8 "
+        "O4 D8 F8 A8 F8 O4 D8 F8 A8 F8 "
+        "O3 G8 B8 >D8 <B8 O3 G8 B8 >D8 <B8 "
+        "O4 E8 G8 B8 G8 O4 E8 G8 B8 G8 "
+        "O3 A8 >C8 E8 C8 O3 A8 >C8 E8 C8 "
+        "O3 F8 A8 >C8 <A8 O3 G8 B8 >D8 <B8 "
+        "O3 >C8 E8 G8 E8 O3 >C8 E8 G8 E8"
     ),
     BGM_BASS: (
-        "T126 Q70 @0 V46 O2 "
-        "C8 R8 G8 R8 C8 R8 G8 R8 "
-        "A8 R8 E8 R8 A8 R8 E8 R8 "
-        "F8 R8 C8 R8 F8 R8 C8 R8 "
-        "G8 R8 D8 R8 G8 R8 D8 R8 "
-        "C8 R8 G8 R8 C8 R8 G8 R8 "
-        "A8 R8 E8 R8 A8 R8 E8 R8 "
-        "F8 R8 C8 R8 G8 R8 D8 R8 "
-        "C8 R8 G8 R8 C8 R8 G8 R8"
+        "T132 Q70 @0 V40 "
+        "O2 C4 G8 >C8 <C4 G8 >C8 "
+        "O2 A4 >E8 A8 <A4 >E8 A8 "
+        "O2 F4 >C8 F8 <F4 >C8 F8 "
+        "O2 G4 >D8 G8 <G4 >D8 G8 "
+        "O2 C4 G8 >C8 <C4 G8 >C8 "
+        "O2 A4 >E8 A8 <A4 >E8 A8 "
+        "O2 D4 A8 >D8 <G4 >D8 G8 "
+        "O2 C4 G8 >C8 <C4 G8 >C8 "
+        "O2 F4 >C8 F8 <F4 >C8 F8 "
+        "O2 C4 G8 >C8 <C4 G8 >C8 "
+        "O2 D4 A8 >D8 <D4 A8 >D8 "
+        "O2 G4 >D8 G8 <G4 >D8 G8 "
+        "O2 E4 B8 >E8 <E4 B8 >E8 "
+        "O2 A4 >E8 A8 <A4 >E8 A8 "
+        "O2 F4 >C8 F8 <G4 >D8 G8 "
+        "O2 C4 G8 >C8 <C4 G8 >C8"
     ),
 }
 
 SFX_MML = {
     SND_UI: "T360 Q60 @1 V28 O6 E16",
     SND_DROP: "T420 Q60 @1 V30 O5 C16 E16 G16",
-    SND_BOUNCE_A: "T520 Q50 @1 V14 O5 C32",
-    SND_BOUNCE_B: "T520 Q50 @1 V14 O5 E32",
+    SND_BOUNCE_A: "T520 Q50 @1 V12 O5 C32",
+    SND_BOUNCE_B: "T520 Q50 @1 V12 O5 E32",
     SND_COIN: "T360 Q65 @2 V34 O5 E16 G16",
     SND_GEM: "T340 Q65 @2 V40 O5 C16 E16 G16 >C32",
     SND_BAG: "T320 Q65 @2 V42 O4 G16 >C16 E16 G16",
@@ -292,6 +334,17 @@ SFX_MML = {
     SND_MINI: "T280 Q70 @2 V46 O5 C16 E16 G16 >C8 <G16 A16 >C16 <G8",
     SND_MINI_END: "T280 Q70 @2 V46 O5 G16 E16 C16 <G16 C8",
     SND_JP_READY: "T300 Q70 @2 V50 O5 E16 G16 >C16 E16 >C8",
+}
+
+# Softer / more frequent effects never cut an important jingle short, and an
+# already playing important jingle is not replaced by another one.
+SFX_PRIORITY = {
+    SND_BOUNCE_A: 1, SND_BOUNCE_B: 1, SND_DROP: 1, SND_DENY: 1,
+    SND_PLOP: 1, SND_SAFE: 1,
+    SND_COIN: 2, SND_UI: 2, SND_NEXT: 2,
+    SND_GEM: 3, SND_BAG: 3, SND_CHEST: 3, SND_COLLECT: 3, SND_ALARM: 3,
+    SND_BURN: 3, SND_CLEAR: 3, SND_ALLOW: 3, SND_JP: 3, SND_MINI: 3,
+    SND_MINI_END: 3, SND_JP_READY: 3,
 }
 
 # ---------------------------------------------------------------------------
@@ -366,7 +419,7 @@ def jp_width(s):
 
 # Big 2x glyphs for the logo, big buttons and banners.
 # Generated from the same bitmap font with:
-#   python3 scripts/subset_font.py --big "ほるトレジャースタートわかった！つづけるステージクリアあそびかたひとやすみとだいせいこうおしまり"
+#   python3 scripts/subset_font.py --big "ほるトレジャースタートわかった！つづけるステージクリアあそびかたひとやすみとだいせいこうおしまりらゲッ"
 BIG_GLYPHS = {
     "ほ": (
         "0000000000",
@@ -862,6 +915,45 @@ BIG_GLYPHS = {
         "0001100000",
         "0000000000",
     ),
+    "ら": (
+        "0000000000",
+        "0011000000",
+        "0000110000",
+        "0000000000",
+        "0100000000",
+        "0101111000",
+        "0110000100",
+        "0000000100",
+        "0000001000",
+        "0011110000",
+        "0000000000",
+    ),
+    "ゲ": (
+        "0100000100",
+        "0100010010",
+        "0100001000",
+        "0111111100",
+        "1000100000",
+        "1000100000",
+        "0000100000",
+        "0000100000",
+        "0001000000",
+        "0110000000",
+        "0000000000",
+    ),
+    "ッ": (
+        "0000000000",
+        "0000000000",
+        "0000000000",
+        "0000000000",
+        "0010100100",
+        "0010100100",
+        "0010100100",
+        "0000000100",
+        "0000001000",
+        "0001110000",
+        "0000000000",
+    ),
 }
 
 BIG_SCALE = 2
@@ -1297,9 +1389,10 @@ class Game:
         self.mode = "stage"         # "stage" | "jp" | "chest" | "catch"
         self.mini = {}              # mini-game runtime state
         self.clear_title = "ステージクリア！"
-        self.clear_label = "ボーナス"
+        self.clear_sub = "ボーナス +0"
         self.jp_bump = 0.0
         self.mini_done_stage = 0   # last layer whose mini-game has been played
+        self.sfx_prio = 0
 
         # stage runtime (filled by gen_stage)
         self.theme = 0
@@ -1388,7 +1481,7 @@ class Game:
     def _setup_audio(self):
         for num, text in BGM_MML.items():
             pyxel.sounds[num].mml(text)
-        pyxel.musics[0].set([BGM_LEAD], [BGM_BASS])
+        pyxel.musics[0].set([BGM_LEAD], [BGM_HARMONY], [BGM_BASS])
         for num, text in SFX_MML.items():
             pyxel.sounds[num].mml(text)
 
@@ -1401,9 +1494,27 @@ class Game:
         pyxel.stop()
         self.bgm_playing = False
 
-    def sfx(self, snd, ch=3):
-        if self.sound_on:
-            pyxel.play(ch, snd)
+    def _poll_sfx(self):
+        if self.sfx_prio > 0:
+            try:
+                if pyxel.play_pos(SFX_CH) is None:
+                    self.sfx_prio = 0
+            except Exception:
+                self.sfx_prio = 0
+
+    def sfx(self, snd, ch=None):
+        """Play a sound effect on the shared SFX channel (ch is ignored)."""
+        if not self.sound_on:
+            return
+        prio = SFX_PRIORITY.get(snd, 3)
+        try:
+            busy = pyxel.play_pos(SFX_CH) is not None
+        except Exception:
+            busy = False
+        if busy and prio <= self.sfx_prio:
+            return
+        pyxel.play(SFX_CH, snd)
+        self.sfx_prio = prio
 
     def toggle_sound(self):
         self.sound_on = not self.sound_on
@@ -1417,22 +1528,57 @@ class Game:
         return self.sound_on
 
     # ---- stage generation ------------------------------------------------
-    def _make_treasure(self, kind, c, r):
+    def _make_treasure(self, kind, c, r, w, h):
+        cells = tuple((r + dr) * COLS + (c + dc) for dr in range(h) for dc in range(w))
         return {
-            "key": r * COLS + c, "c": c, "r": r, "kind": kind,
-            "value": TREASURE_VALUE[kind], "found": False,
-            "cx": FIELD_X + c * CELL + CELL // 2,
-            "cy": DIRT_Y0 + r * CELL + CELL // 2,
+            "c": c, "r": r, "w": w, "h": h, "kind": kind,
+            "cells": cells, "key": cells[0], "found": False,
+            "value": TREASURE_VALUE[kind],
+            "cx": FIELD_X + (c + w * 0.5) * CELL,
+            "cy": DIRT_Y0 + (r + h * 0.5) * CELL,
         }
 
-    def _fill_field(self, kinds, cells):
-        """Place treasure kinds into cells and reset the diggable field state."""
+    def _pack_layout(self, kinds, cols, rows, rng, sizes=None):
+        """Pack multi-block treasures (largest first) into the cell rectangle."""
+        sizes = TREASURE_SIZES if sizes is None else sizes
+        items = list(kinds)
+        rng.shuffle(items)
+        items.sort(key=lambda k: -(sizes[k][0] * sizes[k][1]))
+        c0, c1 = cols
+        r0, r1 = rows
+        occupied = set()
+        placed = []
+        for kind in items:
+            w, h = sizes[kind]
+            for _ in range(500):
+                c = rng.randint(c0, c1 - w + 1)
+                r = rng.randint(r0, r1 - h + 1)
+                blocks = {(c + dc, r + dr) for dc in range(w) for dr in range(h)}
+                if blocks & occupied:
+                    continue
+                occupied |= blocks
+                placed.append((kind, c, r, w, h))
+                break
+            else:
+                return None
+        return placed
+
+    def _place_all(self, kinds, cols, rows, rng, sizes=None):
+        for _ in range(60):
+            placed = self._pack_layout(kinds, cols, rows, rng, sizes)
+            if placed is not None:
+                return placed
+        raise RuntimeError("could not pack treasures into the layer")
+
+    def _fill_field(self, placed):
+        """Install packed treasures and reset the diggable field state."""
         self.treasures = []
         self.treasure_at = {}
-        for kind, (c, r) in zip(kinds, cells):
-            tr = self._make_treasure(kind, c, r)
+        for kind, c, r, w, h in placed:
+            tr = self._make_treasure(kind, c, r, w, h)
             self.treasures.append(tr)
-            self.treasure_at[tr["key"]] = tr
+            for key in tr["cells"]:
+                self.treasure_at[key] = tr
         self.total_count = len(self.treasures)
         self.found_count = 0
         self.dig = set()
@@ -1447,18 +1593,15 @@ class Game:
         self.mode = "stage"
         self.mini = {}
         self.mini_done_stage = 0
+        self.clear_t = 0.0
         self.stage = max(1, int(stage))
         self.theme = stage_theme(self.stage)
         rng = random.Random(7919 * self.stage + 12345)
         kinds = []
         for kind, n in treasure_counts(self.stage):
             kinds.extend([kind] * n)
-        rng.shuffle(kinds)
-        c0, c1 = TREASURE_COLS
-        r0, r1 = TREASURE_ROWS
-        cells = [(c, r) for c in range(c0, c1 + 1) for r in range(r0, r1 + 1)]
-        rng.shuffle(cells)
-        self._fill_field(kinds, cells)
+        placed = self._place_all(kinds, TREASURE_COLS, TREASURE_ROWS, rng)
+        self._fill_field(placed)
         n_magma = magma_count(self.stage)
         slots = list(range(NSLOTS))
         rng.shuffle(slots)
@@ -1468,27 +1611,27 @@ class Game:
         """Dense, magma-free bonus layer for the JP challenge."""
         self.mode = "jp"
         self.mini = {}
+        self.clear_t = 0.0
         self.theme = JP_THEME
         rng = random.Random(7919 * self.stage + 555)
         kinds = []
         for kind, n in JP_TREASURE_COUNTS:
             kinds.extend([kind] * n)
-        rng.shuffle(kinds)
-        cells = [(c, r) for c in range(JP_COLS[0], JP_COLS[1] + 1)
-                 for r in range(JP_ROWS[0], JP_ROWS[1] + 1)]
-        rng.shuffle(cells)
-        self._fill_field(kinds, cells)
+        placed = self._place_all(kinds, JP_COLS, JP_ROWS, rng)
+        self._fill_field(placed)
         self.magma = ()
 
     def gen_chest_stage(self):
-        """Mini-game たからばこアタック: one hidden chest, no magma, free balls."""
+        """Mini-game たからばこアタック: one hidden 2x2 chest, no magma, free balls."""
         self.mode = "chest"
+        self.clear_t = 0.0
         self.theme = stage_theme(self.stage)
         rng = random.Random(9059 * self.stage + 321)
-        cells = [(c, r) for c in range(CHEST_COLS[0], CHEST_COLS[1] + 1)
-                 for r in range(CHEST_ROWS[0], CHEST_ROWS[1] + 1)]
+        w, h = CHEST_MINI_SIZE
+        cells = [(c, r) for c in range(CHEST_COLS[0], CHEST_COLS[1] - w + 2)
+                 for r in range(CHEST_ROWS[0], CHEST_ROWS[1] - h + 2)]
         c, r = cells[rng.randrange(len(cells))]
-        self._fill_field(["chest"], [(c, r)])
+        self._fill_field([("chest", c, r, w, h)])
         self.magma = ()
         self.mini = {"kind": "chest", "left": CHEST_BALLS, "phase": "play",
                      "in_flight": False, "min_dist": 1e9, "near_t": 0.0,
@@ -1612,7 +1755,12 @@ class Game:
         return True
 
     def collect(self):
-        """Bank the pot into medals (the big 「とる！」 button)."""
+        """Bank the pot (「とる！」) and finish the round -> next stage.
+
+        Pressing 「とる！」 always ends the current layer: the layer is never
+        carried over.  Digging up *every* treasure before pressing it pays the
+        completion bonus (stage / JP bonus).
+        """
         if self.screen != "play" or self.clear_t > 0:
             return 0
         if self.pot <= 0:
@@ -1623,11 +1771,12 @@ class Game:
         self.pot = 0
         self.medals += amt
         self.stats["collected"] += amt
+        self.msg = None
         self._charge_jp(amt)
         self.collect_flash = 0.3
         self.bank_bump = 0.4
         self.pot_bump = 0.0
-        self._set_mole("happy", 1.0)
+        self._set_mole("happy", CLEAR_TIME)
         cx = COLLECT_BTN[0] + COLLECT_BTN[2] // 2
         cy = COLLECT_BTN[1] + COLLECT_BTN[3] // 2
         for i in range(6):
@@ -1637,9 +1786,41 @@ class Game:
                                 delay=0.035 * i))
         self._float(HUD_BANK[0] + HUD_BANK[2] // 2, 26,
                     "+" + fmt_num(amt), YELLOW, life=0.95)
-        self.sfx(SND_COLLECT, ch=3)
+        complete = self.total_count > 0 and self.found_count >= self.total_count
+        bonus = 0
+        if self.mode == "jp":
+            self.jp_gauge = 0
+            if complete:
+                bonus = JP_BONUS
+                self.stats["jp_clears"] += 1
+                self.clear_title = "だいせいこう！"
+                self.clear_sub = "JPボーナス +%d" % bonus
+            else:
+                self.clear_title = "おたからゲット！"
+                self.clear_sub = "メダル +%d" % amt
+        else:
+            if complete:
+                bonus = stage_bonus(self.stage)
+                self.stats["clears"] += 1
+                self.clear_title = "ステージクリア！"
+                self.clear_sub = "ボーナス +%d" % bonus
+            else:
+                self.clear_title = "おたからゲット！"
+                self.clear_sub = "メダル +%d" % amt
+        if bonus > 0:
+            self.medals += bonus
+            self.stats["bonus"] += bonus
+        self.clear_bonus = bonus
+        self.clear_t = CLEAR_TIME
+        self._clear_balls()
+        if complete:
+            self._spawn_confetti(70)
+            self.sfx(SND_CLEAR, ch=3)
+        else:
+            self.sfx(SND_COLLECT, ch=3)
+        if self.stage + 1 > self.best_stage:
+            self.best_stage = self.stage + 1
         self.save_game()
-        self._check_clear()
         return amt
 
     # ---- digging / finding -------------------------------------------------
@@ -1666,15 +1847,17 @@ class Game:
                     cy + self.rng.uniform(-3, 3),
                     self.rng.uniform(-30, 30), self.rng.uniform(-62, -14),
                     self.rng.uniform(0.28, 0.52), col, size=3, grav=300.0))
-                tr = self.treasure_at.pop(key, None)
-                if tr is not None:
-                    self._find_treasure(tr)
+                tr = self.treasure_at.get(key)
+                if tr is not None and not tr["found"]:
+                    if all(k in self.dig for k in tr["cells"]):
+                        self._find_treasure(tr)
 
     def _find_treasure(self, tr):
         if tr["found"]:
             return False
         tr["found"] = True
-        self.treasure_at.pop(tr["key"], None)
+        for k in tr["cells"]:
+            self.treasure_at.pop(k, None)
         if self.mode == "chest":
             self.found_count += 1
             self.stats["treasures"] += 1
@@ -1776,7 +1959,13 @@ class Game:
         if self.mode == "chest" and self.mini and self.treasures:
             tr = self.treasures[0]
             if not tr["found"]:
-                d = math.hypot(b.x - tr["cx"], b.y - tr["cy"])
+                x0 = FIELD_X + tr["c"] * CELL
+                y0 = DIRT_Y0 + tr["r"] * CELL
+                x1 = x0 + tr["w"] * CELL
+                y1 = y0 + tr["h"] * CELL
+                dx = max(x0 - b.x, 0.0, b.x - x1)
+                dy = max(y0 - b.y, 0.0, b.y - y1)
+                d = math.hypot(dx, dy)
                 if d < self.mini["min_dist"]:
                     self.mini["min_dist"] = d
                 if d <= CHEST_NEAR_SHOW:
@@ -1822,8 +2011,7 @@ class Game:
             self.pot = 0
             self.pot_bump = 0.0
             self.stats["lost"] += lost
-            self._set_mole("sad", 2.0)
-            self.msg = {"text": "おたからが とばされた！", "col": PINK, "t": 1.7}
+            self._set_mole("sad", CLEAR_TIME)
             self._float(lx, SLOT_Y - 26, "-" + fmt_num(lost), PINK, life=1.0)
             for _ in range(10):
                 self._emit(Particle(
@@ -1835,7 +2023,16 @@ class Game:
                     size=self.rng.uniform(3.0, 5.5)))
             self.sfx(SND_BURN, ch=3)
             self.shake_t = max(self.shake_t, 0.35)
-            self._check_clear()
+            # A burnt pot is a failed round: never carry the layer over.
+            self.clear_title = "おしい！"
+            self.clear_sub = "おたからが とばされた！"
+            self.clear_bonus = 0
+            self.clear_t = CLEAR_TIME
+            self.msg = None
+            self._clear_balls()
+            if self.stage + 1 > self.best_stage:
+                self.best_stage = self.stage + 1
+            self.save_game()
         else:
             self._set_mole("worried", 0.7)
             self.sfx(SND_SAFE, ch=2)
@@ -1881,42 +2078,7 @@ class Game:
             b.state = "done"
         self.balls = []
 
-    # ---- stage clear / allowance ------------------------------------------
-    def _check_clear(self):
-        if self.screen != "play" or self.clear_t > 0.0:
-            return False
-        if self.mode == "chest":
-            return False
-        if self.total_count <= 0 or self.pot > 0:
-            return False
-        if self.found_count < self.total_count:
-            return False
-        if self.mode == "jp":
-            bonus = JP_BONUS
-            self.jp_gauge = 0
-            self.stats["jp_clears"] += 1
-            self.clear_title = "だいせいこう！"
-            self.clear_label = "JPボーナス"
-        else:
-            bonus = stage_bonus(self.stage)
-            self.stats["clears"] += 1
-            self.clear_title = "ステージクリア！"
-            self.clear_label = "ボーナス"
-        self.medals += bonus
-        self.stats["bonus"] += bonus
-        self.clear_bonus = bonus
-        self.clear_t = CLEAR_TIME
-        self.bank_bump = 0.4
-        self.msg = None
-        self._clear_balls()
-        self._set_mole("happy", CLEAR_TIME)
-        self._spawn_confetti(70)
-        self.sfx(SND_CLEAR, ch=3)
-        if self.stage + 1 > self.best_stage:
-            self.best_stage = self.stage + 1
-        self.save_game()
-        return True
-
+    # ---- round end / allowance ---------------------------------------------
     def _finish_chest(self, found):
         """End たからばこアタック: celebrate a find or give a small consolation."""
         if self.mode != "chest" or self.clear_t > 0.0:
@@ -1928,7 +2090,7 @@ class Game:
             self.stats["mini_clears"] += 1
         self.clear_bonus = bonus
         self.clear_title = "あたり！" if found else "おしい！"
-        self.clear_label = "たからばこ" if found else "さんか"
+        self.clear_sub = ("たからばこ +%d" if found else "さんか +%d") % bonus
         self.clear_t = CLEAR_TIME
         self.bank_bump = 0.4
         self.msg = None
@@ -2150,6 +2312,7 @@ class Game:
         if self.screen != "pause":
             self.t += dt
         self.frame += 1
+        self._poll_sfx()
 
         if inp.key_m:
             self.toggle_sound()
@@ -2378,13 +2541,15 @@ class Game:
     # ---- hint text ---------------------------------------------------------
     def _hint(self):
         if self.clear_t > 0.0:
+            if self.clear_title == "おしい！":
+                return ("つぎは がんばろう！", CREAM)
             return ("やったね！", YELLOW)
         if self.mode == "jp":
             if (self.total_count > 0 and self.found_count >= self.total_count
                     and self.pot > 0):
                 return ("とる！で かんりょう", YELLOW)
             if self.pot > 0:
-                return ("おたから ゲット！", YELLOW)
+                return ("ぜんぶ ほってから とる！", YELLOW)
             if self.balls:
                 return ("コロコロ ほってるよ", CREAM)
             return ("JP！ たからを ほれ！", YELLOW)
@@ -2438,6 +2603,13 @@ class Game:
             self._draw_msg()
         self._draw_particles()
 
+    def _draw_treasure(self, tr):
+        img, w, h = _SPR[tr["kind"]]
+        scale = TREASURE_SCALE.get(tr["kind"], 3.0)
+        dx = int(round(tr["cx"] - w / 2.0))
+        dy = int(round(tr["cy"] - h / 2.0))
+        pyxel.blt(dx, dy, img, 0, 0, w, h, colkey=0, scale=scale)
+
     # ---- field -------------------------------------------------------------
     def _draw_field(self):
         theme = THEMES[self.theme]
@@ -2490,10 +2662,23 @@ class Game:
                 if c > 0 and key - 1 in dig:
                     pyxel.rect(x0, y0, 2, CELL, edge)
 
-        # treasures that have already been dug up
+        # Multi-block treasures: a treasure peeks through the blocks that are
+        # already dug, and pops out once every one of its blocks is open.
         for tr in self.treasures:
             if tr["found"]:
-                blit(tr["kind"], FX + tr["c"] * CELL + 2, DY + tr["r"] * CELL + 2)
+                self._draw_treasure(tr)
+                continue
+            shown = False
+            for key in tr["cells"]:
+                if key not in dig:
+                    continue
+                px = FX + (key % COLS) * CELL
+                py = DY + (key // COLS) * CELL
+                pyxel.clip(px, py, CELL, CELL)
+                self._draw_treasure(tr)
+                shown = True
+            if shown:
+                pyxel.clip()
 
         # twinkling hints for treasures still hidden under the dirt
         # (not in たからばこアタック — there the chest must be searched for)
@@ -2507,7 +2692,8 @@ class Game:
             if q < SPARKLE_TIME:
                 k = q / SPARKLE_TIME
                 arm = 3 if 0.25 <= k < 0.75 else 2
-                cx, cy = tr["cx"], tr["cy"]
+                cx = int(round(tr["cx"]))
+                cy = int(round(tr["cy"]))
                 col = WHITE if k < 0.6 else YELLOW
                 pyxel.rect(cx - arm, cy, arm * 2 + 1, 1, col)
                 pyxel.rect(cx, cy - arm, 1, arm * 2 + 1, col)
@@ -2566,7 +2752,8 @@ class Game:
                 and self.mini.get("near_t", 0.0) > 0.0
                 and not self.treasures[0]["found"]):
             tr = self.treasures[0]
-            cx, cy = tr["cx"], tr["cy"]
+            cx = int(round(tr["cx"]))
+            cy = int(round(tr["cy"]))
             pulse = int(self.t * 8.0) % 2 == 0
             arm = 5 if pulse else 3
             col = WHITE if pulse else YELLOW
@@ -2589,10 +2776,10 @@ class Game:
             pyxel.rect(x, FIELD_Y + 7, 4, 1, theme["bg_dot"])
         lx = int(round(self.launcher_x))
         kick = 1 if (self.deny_flash > 0 and int(self.t * 40) % 2 == 0) else 0
-        pyxel.rect(lx - 10 + kick, FIELD_Y + 1, 20, 7, YELLOW)
-        pyxel.rectb(lx - 10 + kick, FIELD_Y + 1, 20, 7, MAROON)
-        pyxel.rect(lx - 7 + kick, FIELD_Y + 7, 4, 2, NAVY)
-        pyxel.rect(lx + 3 + kick, FIELD_Y + 7, 4, 2, NAVY)
+        pyxel.rect(lx - 11 + kick, FIELD_Y + 1, 22, 7, YELLOW)
+        pyxel.rectb(lx - 11 + kick, FIELD_Y + 1, 22, 7, MAROON)
+        pyxel.rect(lx - 8 + kick, FIELD_Y + 7, 4, 2, NAVY)
+        pyxel.rect(lx + 4 + kick, FIELD_Y + 7, 4, 2, NAVY)
         if self.mode == "chest":
             ready = (self.clear_t <= 0.0 and not self.balls
                      and self.mini.get("left", 0) > 0)
@@ -2610,12 +2797,12 @@ class Game:
             by = int(round(b.y))
             for i, (tx, ty) in enumerate(b.trail):
                 if (i + self.frame) % 2 == 0:
-                    pyxel.rect(int(round(tx)) - 1, int(round(ty)) - 1, 2, 2,
+                    pyxel.rect(int(round(tx)) - 1, int(round(ty)) - 1, 3, 3,
                                WHITE if i == len(b.trail) - 1 else LGRAY)
-            pyxel.circ(bx, by, 5, NAVY)
-            pyxel.circ(bx, by, 4, WHITE)
-            pyxel.circ(bx - 1, by - 1, 2, CREAM)
-            pyxel.pset(bx - 3, by - 3, WHITE)
+            pyxel.circ(bx, by, 7, NAVY)
+            pyxel.circ(bx, by, 6, WHITE)
+            pyxel.circ(bx - 2, by - 2, 3, CREAM)
+            pyxel.pset(bx - 4, by - 4, WHITE)
 
     # ---- HUD ---------------------------------------------------------------
     def _draw_pill(self, rect):
@@ -2697,7 +2884,7 @@ class Game:
             jp_text(35, 272, "JPチャレンジ中！", col)
         elif self.mode == "chest":
             if self.clear_t > 0.0:
-                found = self.clear_label == "たからばこ"
+                found = bool(self.mini and self.mini.get("found"))
                 jp_text(35, 272,
                         "たからばこ はっけん！" if found else "おしかったね！",
                         YELLOW if found else CREAM)
@@ -2824,8 +3011,8 @@ class Game:
         draw_big_text(WIDTH // 2, 128 + bob, self.clear_title, YELLOW,
                       outline=BLACK, shadow=BLACK, align="center")
         if elapsed > 0.35:
-            jp_text(WIDTH // 2, 159, "%s +%d" % (self.clear_label, self.clear_bonus),
-                    WHITE, align="center", shadow=BLACK)
+            jp_text(WIDTH // 2, 159, self.clear_sub, WHITE, align="center",
+                    shadow=BLACK)
 
     def _draw_msg(self):
         msg = self.msg
@@ -3030,7 +3217,7 @@ class Game:
 
         lines = (
             ("がめんを タップ！", "たまが おちて", "ほりすすむよ！"),
-            ("「とる！」を おすと", "おたからが", "メダルに なるよ！"),
+            ("「とる！」を おすと", "おたからが", "メダルに なって つぎへ！"),
             ("あかい あなは キケン！", "おちるまえに", "「とる！」を おしてね"),
         )
         for i, cy in enumerate(TUTORIAL_CARD_YS):

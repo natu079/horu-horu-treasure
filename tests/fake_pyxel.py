@@ -90,7 +90,7 @@ def install():
 
     state = {
         "held": set(), "pressed": set(), "log": [], "mx": 0.0, "my": 0.0,
-        "quit": False, "draws": [], "fonts": [],
+        "quit": False, "draws": [], "fonts": [], "pos": None,
     }
     mod.btn = lambda k: k in state["held"]
     mod.btnp = lambda k: k in state["pressed"]
@@ -101,6 +101,8 @@ def install():
     mod.play = lambda ch, snd, *a, **k: state["log"].append(("play", ch, snd))
     mod.stop = lambda *a, **k: state["log"].append(("stop",) + a)
     mod.playm = lambda *a, **k: state["log"].append(("playm",) + a)
+    # Simulates the SFX channel being busy when state["pos"] is set.
+    mod.play_pos = lambda ch: state["pos"] if ch == 3 else None
     mod.quit = lambda: state.__setitem__("quit", True)
     mod.screenshot = lambda *a, **k: state["log"].append(("screenshot",) + a)
     mod.mouse = lambda *a, **k: None
