@@ -6,6 +6,11 @@
 
 のならびです。
 
+`Game` の あそびの しゅるいは 2つの じょうたいで あらわします：
+
+- `screen`: `"title"` / `"tutorial"` / `"play"` / `"pause"` / `"minigame"`（おたからキャッチ中）
+- `mode`（`screen == "play"` の とき）: `"stage"`（ふつうの ちかい）/ `"jp"`（JPチャレンジ）/ `"chest"`（たからばこアタック）/ `"catch"`（おたからキャッチ中）
+
 ## よくある調整
 
 ### 配当・ボール料金・おこづかい（`Balance` セクション）
@@ -29,6 +34,45 @@ TREASURE_ROWS = (2, 15)   # おたからを うめても よい 行（0..16）
 - クリアボーナス：`stage_bonus(stage)`（`5 + stage`）
 - ちかいの テーマ：`stage_theme(stage)`（`(stage - 1) % 4`）
 - まぐまセーブ時間：`MAGMA_GRACE`（1.3秒）
+
+### JPチャレンジ・ミニゲーム（`Balance` セクション）
+
+```python
+JP_MAX = 60                 # 「とる！」で メダルに した まい数で たまる JPゲージの 最大
+JP_BONUS = 30               # JPチャレンジ クリアの ボーナス
+JP_TREASURE_COUNTS = (("coin", 4), ("gem", 4), ("bag", 4), ("chest", 4))  # = 76まい
+JP_COLS = (4, 9)            # JPの おたからを うめる 列（0..13）
+JP_ROWS = (5, 12)           # JPの おたからを うめる 行（0..16）
+
+MINI_EVERY = 3              # 3ステージクリアごとに ミニゲーム（3, 6, 9…）
+CHEST_BALLS = 3             # たからばこアタックの ボール かず
+CHEST_BONUS = 20            # みつけたときの ごほうび
+CHEST_CONSOLATION = 3       # 3球で みつからなかったときの さんか賞
+CHEST_COLS = (3, 10)        # たからばこを かくす 列
+CHEST_ROWS = (4, 13)        # たからばこを かくす 行
+CHEST_HOT = 34.0            # これより 近かったら「あつい！」
+CHEST_WARM = 64.0           # これより 近かったら「あったかい」
+CHEST_NEAR_SHOW = 36.0      # ボールが これより 近くを とおると キラッと ひかる
+
+CATCH_TIME = 12.0           # おたからキャッチの 時間
+CATCH_RADIUS = 20.0         # タップで キャッチできる 半径（px）
+CATCH_RATE_START = 1.35     # 1秒あたりの 出現数（はじめ）
+CATCH_RATE_END = 2.10       # 1秒あたりの 出現数（おわり）
+CATCH_MIN_SPEED = 44.0      # おちる はやさ（px/秒）
+CATCH_MAX_SPEED = 70.0
+CATCH_GROUND_Y = 248.0      # ここまで おちたら キャッチ できない
+MINI_RESULT_TIME = 2.4      # 結果バナーの 秒数
+```
+
+- JPゲージは **`collect()`（「とる！」）で メダルに した ぶんだけ** `_charge_jp()` で たまります。`mode == "stage"` の ときだけ。まぐまで とんだ ぶんや、ミニゲームの ごほうびでは たまりません。
+- ゲージが `JP_MAX` に とどくと `jp_ready()` が 真。つぎの ノーマルステージを クリアして バナーが おわると `_next_stage()` → `_after_bonus()` が よばれ、`start_jp()` → `gen_jp_stage()` で JPチャレンジに 入ります。
+- JP の おたからは `JP_COLS`×`JP_ROWS` の せまい はんいに ぎっしり うまります（はんいを せばめるほど 早く クリアできます。標準で ボット8〜10球 ていど）。JPは まぐま無し（`self.magma = ()`）・ボール無料（`ball_cost()` が 0）です。
+- JPクリアで `JP_BONUS` と `stats["jp_clears"]`、`jp_gauge = 0`。バナーの 文字は `_check_clear()` で `clear_title` / `clear_label` に 入れます（`_draw_clear_banner()` が つかう）。
+- ミニゲームの しゅるいは `minigame_kind(stage)`：`(stage // 3) % 2 == 1` なら **おたからキャッチ**、そうでなければ **たからばこアタック**。
+- クリア後の ながれは `_next_stage()` → `_after_bonus()` に まとめて あります：**① その ステージの ミニゲーム（`stage % MINI_EVERY == 0` かつ まだ やっていない：`mini_done_stage != stage`）→ ② JPゲージが 満タンなら JPチャレンジ → ③ つぎの ちかい（`_advance_to_next_stage()`）**。ミニゲームを はじめた ときに `mini_done_stage = stage` に なり、`gen_stage()` で 0に もどります。なので 3の ばいすうの ステージで ゲージが 満タンでも、ミニゲーム → JP の 両方が つづけて おこります。
+- たからばこアタックは ノーマルと 同じ フィールドを つかう `mode == "chest"`。`gen_chest_stage()` で たからばこ1こ だけを うめ、`mini = {"left": 3, "in_flight": ..., "min_dist": ..., "near_t": ...}` を もちます。ボールが 近くを とおると `near_t` が たち、`_draw_field()` が その セルに キラッと ひかる 目じるしを 描きます（ノーマルの キラキラは `mode == "chest"` では 出しません）。1球 おわると `_chest_after_ball()` が ヒントを 出し、`left == 0` なら `_finish_chest(False)`。見つけると `_find_treasure()` から `_finish_chest(True)`。
+- おたからキャッチは 別画面（`screen == "minigame"`, `mode == "catch"`）。`_update_minigame()` / `_draw_minigame()` / `_spawn_catch_item()` / `_catch_at()` / `_catch_lowest()` / `_catch_item()`。キャッチした メダルは その場で `medals` に くわわり、`mini["score"]` に きろくされます。`time` が 0に なると `phase = "result"` に なり、`MINI_RESULT_TIME` 後に `_after_bonus()`（つぎの ちかい、または JPチャレンジ）へ すすみます。
+- こうげき力・ごほうびを かえたら `tests/test_sim.py` の `JPGaugeTests` / `JPChallengeTests` / `ChestMinigameTests` / `CatchMinigameTests` も あわせて 見なおしてください。
 
 バランスを変えたら `tests/test_sim.py` の `BotBalanceTests`（かんたんなボットが ちかい1を クリアして プラス収支に なるか）を 確認してください。
 
@@ -93,12 +137,13 @@ python3 scripts/subset_font.py
 2倍表示の 文字は `BIG_GLYPHS` に 10×11 の ビットマップを 埋め込んで います。追加したい 文字が あるとき：
 
 ```sh
-python3 scripts/subset_font.py --big "ほるトレジャー…（つかう文字ぜんぶ）"
+python3 scripts/subset_font.py --big "ほるトレジャースタートわかった！つづけるステージクリアあそびかたひとやすみとだいせいこうおしまり"
 ```
 
 で Python リテラルを 出力し、`BIG_GLYPHS = { ... }` を 置きかえます。
 `draw_big_text(x, y, s, col, outline=..., shadow=..., align="center")` で 描画。
 `Game._draw_collect_button()` の「とる！」と ロゴ・バナー・大きな ボタンが これです。
+バナーの 大きな 文字は `_check_clear()` / `_finish_chest()` の `clear_title`（ふつうは「ステージクリア！」、JPは「だいせいこう！」、たからばこ成功は「あたり！」、失敗は「おしい！」、おたからキャッチの 結果は「おしまい！」）。
 
 ### テーマ（`THEMES`）
 
@@ -121,7 +166,7 @@ python3 scripts/subset_font.py --big "ほるトレジャー…（つかう文字
 ### 音を かえる・ふやす
 
 - BGM：`BGM_MML[BGM_LEAD]`（4オクターブめやす、8分音符64こ＝8小節）と `BGM_MML[BGM_BASS]`（O2、同じ長さ）。`pyxel.musics[0].set([BGM_LEAD], [BGM_BASS])` で ch0〜1に ながれます。
-- 効果音：`SFX_MML` の 辞書。番号は 冒頭の `SND_* = 10..26`。ch2（小さい音：ピン・コイン・ドロップなど）と ch3（大きい音：ジェム・とる・クリアなど）を つかいわけています。
+- 効果音：`SFX_MML` の 辞書。番号は 冒頭の `SND_* = 10..30`。ch2（小さい音：ピン・コイン・ドロップなど）と ch3（大きい音：ジェム・とる・クリアなど）を つかいわけています。JP・ミニゲーム用は `SND_JP`（JPかいし）/ `SND_JP_READY`（ゲージ満タン）/ `SND_MINI`（ミニゲームかいし）/ `SND_MINI_END`（けっか）。おたからキャッチの キャッチ音は ノーマルの おたから音（`SND_COIN`〜`SND_CHEST`）を そのまま つかいます。
 - MML は かならず 実際の Pyxel で パースできるか 確認（`pyxel.sounds[n].mml(text)`）。テンポ `T`、音色 `@0`〜`@3`、音量 `V`、オクターブ `O4`、`>` `＜`、休符 `R`、長さ `8/16/32` など。
 
 ### タイトル・チュートリアル・ポーズの 配置
@@ -134,9 +179,10 @@ python3 scripts/subset_font.py --big "ほるトレジャー…（つかう文字
 ### 保存
 
 - キー：`SAVE_KEY = "horu_horu_treasure_v1"`（ブラウザは `localStorage`、デスクトップは `horu_horu_treasure_save.json`）。
-- 項目：`medals / stage / best_stage / sound_on / tutorial_seen / stats`。
-- `stats`: `balls, treasures, collected, lost, clears, bonus, allowances, play_time`。
-- ステージの とちゅう経過（`dig`・`pot`・`balls`）は 保存しません。読み込み時は `gen_stage(stage)` で その ちかいを 最初から つくります。
+- 項目：`medals / stage / best_stage / jp_gauge / sound_on / tutorial_seen / stats`。
+- `stats`: `balls, treasures, collected, lost, clears, bonus, allowances, play_time, jp_clears, mini_clears`。
+- ステージの とちゅう経過（`dig`・`pot`・`balls`）と JP・ミニゲームの とちゅうは 保存しません。読み込み時は `gen_stage(stage)` で その ちかいを 最初から つくります。`jp_gauge` は 保存するので、満タンの まま アプリを とじても JPチャレンジは つぎの クリアで また 発生します（JPクリア時に 0に もどして 保存）。
+- 古い セーブ（`jp_gauge` や `jp_clears` / `mini_clears` が 無い）も そのまま 読めます（無い 項目は 0）。
 - 形を かえたら `SAVE_KEY` の 数字を あげるか、`_load_state()` で 移行して ください。
 
 ## テスト
@@ -148,7 +194,7 @@ python3 tests/test_sim.py
 - `tests/fake_pyxel.py` が 描画・サウンド・入力・`Image`・`Font` を 記録する 偽 `pyxel`。
 - UI操作は `Game.update(DT, Inp(...))` で 直接テストできます（`Inp(px, py, pressed=True)` で クリック、`Inp(confirm=True)` で Space/Enter、`Inp(cancel=True)` で Esc）。
 - `BotBalanceTests` は かんたんなボットで ちかい1を 実際に クリアさせ、球数と 収支を 見ます（物理や バランスを 変えたときの 回帰テスト）。
-- 86件 すべて 通ることを 確認してから コミットしてください。
+- 131件 すべて 通ることを 確認してから コミットしてください。
 
 ## Web ビルド
 

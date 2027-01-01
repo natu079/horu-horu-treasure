@@ -159,16 +159,24 @@ class GeometryAndBalanceTests(unittest.TestCase):
         self.assertEqual([m.magma_count(s) for s in (1, 2, 3, 6, 7, 20)], [1, 1, 2, 2, 3, 3])
         self.assertEqual(m.stage_bonus(1), 6)
         self.assertEqual(m.stage_bonus(10), 15)
-        self.assertEqual([m.stage_theme(s) for s in (1, 2, 3, 4, 5)], [0, 1, 2, 3, 0])
-        self.assertEqual(len({t["dirt"] for t in m.THEMES}), 4)
+        self.assertEqual([m.stage_theme(s) for s in (1, 2, 3, 4, 5, 8)], [0, 1, 2, 3, 0, 3])
+        self.assertEqual(len(m.THEMES), 5)                 # 4 normal themes + gold
+        self.assertEqual(m.NORMAL_THEME_COUNT, 4)
+        self.assertEqual(m.JP_THEME, 4)
+        self.assertEqual(m.THEMES[m.JP_THEME]["name"], "きん")
+        self.assertEqual(len({t["dirt"] for t in m.THEMES[:4]}), 4)
 
     def test_stage_value_grows(self):
         def total(stage):
             return sum(m.TREASURE_VALUE[k] * n for k, n in m.treasure_counts(stage))
-        self.assertEqual(total(1), 26)
-        self.assertEqual(total(2), 26)
+        # keep in sync with the balance table in README.md
+        self.assertEqual([total(s) for s in (1, 2, 3, 4, 5, 6, 8, 10)],
+                         [26, 26, 30, 35, 36, 49, 55, 58])
+        self.assertEqual([m.stage_bonus(s) for s in (1, 2, 3, 4, 5, 6, 8, 10)],
+                         [6, 7, 8, 9, 10, 11, 13, 15])
         self.assertGreater(total(5), total(3))
         self.assertGreater(total(10), total(5))
+        self.assertEqual(sum(m.TREASURE_VALUE[k] * n for k, n in m.JP_TREASURE_COUNTS), 76)
 
 
 # ---------------------------------------------------------------------------
@@ -1046,6 +1054,8 @@ class FontAndAssetTests(unittest.TestCase):
             "づ": None, "け": None, "テ": None, "ク": None, "リ": None,
             "ア": None, "あ": None, "そ": None, "び": None, "ひ": None,
             "と": None, "や": None, "す": None, "み": None,
+            "だ": None, "い": None, "せ": None, "こ": None, "う": None,
+            "お": None, "し": None, "り": None, "ま": None,
         }
         for ch in wanted:
             self.assertIn(ch, m.BIG_GLYPHS)
@@ -1054,7 +1064,8 @@ class FontAndAssetTests(unittest.TestCase):
             for row in rows:
                 self.assertEqual(len(row), 10)
         for s in ("ほるほる", "トレジャー", "スタート", "あそびかた", "わかった！",
-                  "つづける", "ひとやすみ", "ステージクリア！", "とる！"):
+                  "つづける", "ひとやすみ", "ステージクリア！", "とる！",
+                  "だいせいこう！", "あたり！", "おしい！", "おしまい！"):
             for ch in s:
                 self.assertIn(ch, m.BIG_GLYPHS, ch)
 
@@ -1198,6 +1209,694 @@ class BotBalanceTests(Base):
         self.assertGreaterEqual(g.stats["balls"], 1)
         self.assertTrue(all(0 <= t["c"] < m.COLS for t in g.treasures))
 
+
+
+# ---------------------------------------------------------------------------
+def clear_layer(g, partial_ok=True):
+    """Mark every treasure of the current layer found and bank the pot."""
+    hidden = [t for t in g.treasures if not t["found"]]
+    if g.mode == "jp":
+        for tr in hidden:
+            g._find_treasure(tr)
+        if g.pot > 0:
+            g.collect()
+        return
+    for tr in hidden[:-1]:
+        g._find_treasure(tr)
+    if g.pot > 0:
+        g.collect()
+    if hidden:
+        g._find_treasure(hidden[-1])
+    if g.pot > 0:
+        g.collect()
+
+
+class JPGaugeTests(Base):
+    def test_collect_fills_jp_gauge(self):
+        g = self.start_play()
+        self.assertEqual(g.jp_gauge, 0)
+        self.assertFalse(g.jp_ready())
+        g._find_treasure(self.find_hidden("chest"))      # +10
+        g._find_treasure(self.find_hidden("gem"))        # +3
+        self.assertEqual(g.jp_gauge, 0)                  # only banked medals charge
+        g.collect()
+        self.assertEqual(g.jp_gauge, 13)
+        self.assertGreater(g.jp_bump, 0.0)
+        self.assertFalse(g.jp_ready())
+
+    def test_gauge_caps_and_reports_ready(self):
+        g = self.start_play()
+        g.jp_gauge = m.JP_MAX - 4
+        g._find_treasure(self.find_hidden("bag"))
+        g.collect()                                      # +5 would overflow
+        self.assertEqual(g.jp_gauge, m.JP_MAX)
+        self.assertTrue(g.jp_ready())
+        self.assertIsNotNone(g.msg)
+        self.assertIn("JPチャレンジ", g.msg["text"])
+        # more banking never goes over the cap
+        g._find_treasure(self.find_hidden("coin"))
+        g.collect()
+        self.assertEqual(g.jp_gauge, m.JP_MAX)
+
+    def test_lost_pot_does_not_charge_gauge(self):
+        g = self.start_play()
+        g.pot = 9
+        b = m.Ball(90, m.SLOT_Y, 0, 0)
+        g.balls = [b]
+        g._capture_ball(b, g.magma[0])
+        self.tick(int((m.MAGMA_GRACE + 0.2) / DT))
+        self.assertEqual(g.stats["lost"], 9)
+        self.assertEqual(g.jp_gauge, 0)
+
+    def test_gauge_not_charged_in_bonus_modes(self):
+        g = self.start_play()
+        g.gen_jp_stage()
+        g._find_treasure(g.treasures[0])
+        g.collect()
+        self.assertEqual(g.jp_gauge, 0)
+        g.mode = "catch"
+        g.screen = "minigame"
+        g.mini = {"kind": "catch", "phase": "play", "time": 10.0, "total": 10.0,
+                  "spawn_acc": 0.0, "items": [], "score": 0, "result_t": 0.0}
+        g.medals = 0
+        it = {"kind": "gem", "value": 3, "x": 50.0, "y": 100.0}
+        g.mini["items"].append(it)
+        self.assertTrue(g._catch_item(g.mini, it))
+        self.assertEqual(g.medals, 3)
+        self.assertEqual(g.jp_gauge, 0)
+
+    def test_jp_gauge_save_roundtrip_and_clamp(self):
+        g = m.Game(save=False, audio=False, rng=random.Random(1))
+        g.jp_gauge = 42
+        data = g.save_data()
+        self.assertEqual(data["jp_gauge"], 42)
+        h = m.Game(save=False, saved=data, audio=False, rng=random.Random(2))
+        self.assertEqual(h.jp_gauge, 42)
+        for bad, want in ((-5, 0), (999, m.JP_MAX), ("x", 0), (None, 0)):
+            hh = m.Game(save=False, saved={"jp_gauge": bad, "medals": 10},
+                        audio=False, rng=random.Random(2))
+            self.assertEqual(hh.jp_gauge, want)
+
+    def test_ready_gauge_carries_over_until_next_clear(self):
+        g = self.start_play()
+        g.jp_gauge = m.JP_MAX
+        self.assertTrue(g.jp_ready())
+        self.tick(30)
+        self.assertEqual(g.mode, "stage")       # does not interrupt the current layer
+        self.assertEqual(g.jp_gauge, m.JP_MAX)
+
+    def test_old_save_without_gauge_loads(self):
+        old = {"v": 1, "medals": 55, "stage": 2, "best_stage": 2,
+               "sound_on": True, "tutorial_seen": True, "stats": {"balls": 4}}
+        g = m.Game(save=False, saved=old, audio=False, rng=random.Random(1))
+        self.assertEqual(g.jp_gauge, 0)
+        self.assertEqual(g.stats["jp_clears"], 0)
+        self.assertEqual(g.stats["mini_clears"], 0)
+        self.assertEqual(g.stats["balls"], 4)
+
+
+class JPChallengeTests(Base):
+    def _enter_jp(self, stage=1, gauge=None):
+        """Clear a normal layer with a full gauge and run into the JP layer."""
+        g = self.start_play()
+        g.stage = stage
+        g.gen_stage(stage)
+        g.jp_gauge = m.JP_MAX if gauge is None else gauge
+        clear_layer(g)
+        self.assertGreater(g.clear_t, 0.0)
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        return g
+
+    def _clear_jp(self):
+        g = self.g
+        clear_layer(g)
+        self.assertEqual(g.stats["jp_clears"], 1)
+
+    def test_jp_triggers_after_clear_when_gauge_is_full(self):
+        g = self._enter_jp(stage=1)
+        self.assertEqual(g.mode, "jp")
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.theme, m.JP_THEME)
+        self.assertEqual(g.stage, 1)                       # stage waits until JP is done
+        self.assertEqual(g.magma, ())
+        self.assertEqual(g.dig, set())
+        self.assertEqual(g.pot, 0)
+        self.assertEqual(g.balls, [])
+        self.assertEqual(g.total_count, sum(n for _, n in m.JP_TREASURE_COUNTS))
+        self.assertEqual(sum(t["value"] for t in g.treasures), 76)
+        self.assertEqual(g.jp_gauge, m.JP_MAX)             # stays full until JP is cleared
+        self.assertFalse(g.jp_ready())                     # never re-triggers itself
+        self.assertEqual(g.msg["text"], "JPチャレンジ！")
+        self.assertTrue(all(m.JP_COLS[0] <= t["c"] <= m.JP_COLS[1] for t in g.treasures))
+        self.assertTrue(all(m.JP_ROWS[0] <= t["r"] <= m.JP_ROWS[1] for t in g.treasures))
+
+    def test_jp_treasure_kinds(self):
+        g = self._enter_jp(stage=1)
+        kinds = sorted(t["kind"] for t in g.treasures)
+        want = []
+        for k, n in m.JP_TREASURE_COUNTS:
+            want += [k] * n
+        self.assertEqual(kinds, sorted(want))
+        self.assertEqual(len(g.treasures), 16)
+        self.assertEqual(len(set(t["key"] for t in g.treasures)), 16)
+
+    def test_jp_balls_are_free_and_work_with_zero_medals(self):
+        g = self._enter_jp(stage=1)
+        g.medals = 0
+        self.assertEqual(g.ball_cost(), 0)
+        self.assertTrue(g.drop_ball(90))
+        self.assertEqual(g.medals, 0)
+        self.assertEqual(len(g.balls), 1)
+        self.assertTrue(g.drop_ball(40))
+        self.assertTrue(g.drop_ball(140))
+        self.assertEqual(len(g.balls), 3)
+        self.assertFalse(g.drop_ball(60))                  # still capped at 3
+        self.assertEqual(g.stats["allowances"], 0)
+
+    def test_jp_no_allowance_and_no_magma(self):
+        g = self._enter_jp(stage=1)
+        g.medals = 0
+        self.tick(int(m.ALLOW_DELAY / DT) + 10)
+        self.assertEqual(g.medals, 0)
+        self.assertEqual(g.stats["allowances"], 0)
+        self.assertEqual(g.magma, ())
+        # balls can roll for the whole layer without ever reaching magma
+        g.drop_ball(90)
+        self.wait_balls_done()
+        self.assertEqual(g.stats["lost"], 0)
+        self.assertEqual(g.medals, 0)
+
+    def test_jp_needs_collect_before_clear(self):
+        g = self._enter_jp(stage=1)
+        for tr in list(g.treasures):
+            g._find_treasure(tr)
+        self.assertGreater(g.pot, 0)
+        self.assertEqual(g.clear_t, 0.0)
+        self.assertFalse(g._check_clear())
+        self.assertEqual(g.stats["jp_clears"], 0)
+        g.collect()
+        self.assertGreater(g.clear_t, 0.0)
+        self.assertEqual(g.stats["jp_clears"], 1)
+
+    def test_jp_clear_pays_jp_bonus_and_resets_gauge(self):
+        g = self._enter_jp(stage=1)
+        before = g.medals
+        clears_before = g.stats["clears"]
+        clear_layer(g)
+        # 16 treasures = 76 + JP_BONUS 30
+        self.assertEqual(g.medals, before + 76 + m.JP_BONUS)
+        self.assertEqual(g.stats["jp_clears"], 1)
+        self.assertEqual(g.stats["clears"], clears_before)  # JP is not a normal clear
+        self.assertEqual(g.clear_bonus, m.JP_BONUS)
+        self.assertEqual(g.clear_title, "だいせいこう！")
+        self.assertEqual(g.clear_label, "JPボーナス")
+        self.assertEqual(g.jp_gauge, 0)
+        self.assertTrue(g.clear_t > 0.0)
+        self.assertEqual(g.best_stage, 2)
+        saved = g.save_data()
+        self.assertEqual(saved["jp_gauge"], 0)
+        self.assertEqual(saved["stats"]["jp_clears"], 1)
+
+    def test_after_jp_banner_next_normal_stage_starts(self):
+        g = self._enter_jp(stage=1)
+        clear_layer(g)
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.mode, "stage")
+        self.assertEqual(g.stage, 2)
+        self.assertEqual(g.best_stage, 2)
+        self.assertEqual(g.jp_gauge, 0)
+        self.assertEqual(g.theme, m.stage_theme(2))
+        self.assertEqual(g.total_count, sum(n for _, n in m.treasure_counts(2)))
+        self.assertEqual(len(g.magma), m.magma_count(2))
+        self.assertEqual(g.msg["text"], "ちか 2 に すすんだよ！")
+        self.assertEqual(g.screen, "play")
+
+    def test_jp_clear_requires_banking(self):
+        g = self._enter_jp(stage=1)
+        g._find_treasure(g.treasures[0])
+        self.assertGreater(g.pot, 0)
+        self.assertFalse(g._check_clear())
+        self.assertEqual(g.stats["jp_clears"], 0)
+
+    def test_minigame_then_jp_both_happen_on_a_third_layer(self):
+        g = self.start_play()
+        g.stage = 3
+        g.gen_stage(3)
+        g.jp_gauge = m.JP_MAX
+        clear_layer(g)
+        # banner of the normal clear ends -> the owed mini-game (catch) comes first
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.screen, "minigame")
+        self.assertEqual(g.mini["kind"], "catch")
+        self.assertEqual(g.stage, 3)
+        self.assertEqual(g.jp_gauge, m.JP_MAX)       # JP waits its turn
+        # let the catch game time out (nothing caught)
+        self.tick(int(m.CATCH_TIME / DT) + int(m.MINI_RESULT_TIME / DT) + 12)
+        # and then the JP challenge fires before the next layer
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.mode, "jp")
+        self.assertEqual(g.stage, 3)
+        self.assertEqual(g.theme, m.JP_THEME)
+        self.assertEqual(g.mini_done_stage, 3)
+        self.assertEqual(g.stats["jp_clears"], 0)
+        clear_layer(g)
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        # mini-game already played, JP done -> next normal layer
+        self.assertEqual(g.mode, "stage")
+        self.assertEqual(g.stage, 4)
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.mini_done_stage, 0)
+        self.assertEqual(g.stats["jp_clears"], 1)
+
+    def test_jp_hints(self):
+        g = self._enter_jp(stage=1)
+        self.assertEqual(g._hint(), ("JP！ たからを ほれ！", m.YELLOW))
+        self.assertLessEqual(m.jp_width(g._hint()[0]), 141)
+        g.drop_ball(90)
+        self.assertEqual(g._hint(), ("コロコロ ほってるよ", m.CREAM))
+        g.balls = []
+        g._find_treasure(g.treasures[0])
+        self.assertEqual(g._hint(), ("おたから ゲット！", m.YELLOW))
+        for tr in list(g.treasures):
+            if not tr["found"]:
+                g._find_treasure(tr)
+        self.assertEqual(g._hint(), ("とる！で かんりょう", m.YELLOW))
+
+    def test_jp_is_not_saved_midway_but_gauge_kept(self):
+        g = self._enter_jp(stage=1)
+        data = g.save_data()
+        self.assertEqual(data["stage"], 1)
+        self.assertEqual(data["jp_gauge"], m.JP_MAX)
+        h = m.Game(save=False, saved=data, audio=False, rng=random.Random(5))
+        self.assertEqual(h.mode, "stage")
+        self.assertTrue(h.jp_ready())
+
+
+class ChestMinigameTests(Base):
+    def _chest(self, stage=6):
+        g = self.start_play()
+        g.stage = stage
+        g.gen_stage(stage)
+        g.medals = 0
+        g.gen_chest_stage()
+        g.mini_done_stage = stage       # as if started through start_minigame()
+        return g
+
+    def test_chest_stage_layout(self):
+        g = self._chest(6)
+        self.assertEqual(g.mode, "chest")
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.total_count, 1)
+        self.assertEqual(g.found_count, 0)
+        tr = g.treasures[0]
+        self.assertEqual(tr["kind"], "chest")
+        self.assertTrue(m.CHEST_COLS[0] <= tr["c"] <= m.CHEST_COLS[1])
+        self.assertTrue(m.CHEST_ROWS[0] <= tr["r"] <= m.CHEST_ROWS[1])
+        self.assertEqual(g.magma, ())
+        self.assertEqual(g.pot, 0)
+        self.assertEqual(g.theme, m.stage_theme(6))
+        self.assertEqual(g.mini["kind"], "chest")
+        self.assertEqual(g.mini["left"], m.CHEST_BALLS)
+        self.assertEqual(g.mini["phase"], "play")
+        self.assertFalse(g.mini["in_flight"])
+        # deterministic for the same stage
+        g2 = self._chest(6)
+        self.assertEqual((tr["c"], tr["r"]), (g2.treasures[0]["c"], g2.treasures[0]["r"]))
+
+    def test_chest_contains_exactly_their_cells(self):
+        for stage in (3, 6, 9, 12, 15):
+            g = self._chest(stage)
+            tr = g.treasures[0]
+            self.assertTrue(6 <= tr["cx"] < m.FIELD_RIGHT)
+            self.assertTrue(m.DIRT_Y0 < tr["cy"] < m.SLOT_Y)
+            self.assertEqual(list(g.treasure_at.keys()), [tr["key"]])
+
+    def test_chest_drop_is_free_and_one_ball_at_a_time(self):
+        g = self._chest(6)
+        self.assertEqual(g.ball_cost(), 0)
+        self.assertTrue(g.drop_ball(90))
+        self.assertEqual(g.medals, 0)
+        self.assertEqual(g.mini["left"], m.CHEST_BALLS - 1)
+        self.assertTrue(g.mini["in_flight"])
+        self.assertEqual(len(g.balls), 1)
+        # only one ball at a time in this mini-game
+        self.assertFalse(g.drop_ball(40))
+        self.assertEqual(g.mini["left"], m.CHEST_BALLS - 1)
+        self.assertGreater(g.deny_flash, 0.0)
+
+    def test_collect_button_is_inert_in_chest_mode(self):
+        g = self._chest(6)
+        self.assertEqual(g.collect(), 0)
+        self.assertEqual(g.medals, 0)
+
+    def test_chest_tracks_closest_pass_and_sparkle(self):
+        g = self._chest(6)
+        tr = g.treasures[0]
+        b = m.Ball(tr["cx"], tr["cy"] - 22.0, 0.0, 100.0)
+        g.balls = [b]
+        g._step_ball(b, 0.02)
+        self.assertLess(g.mini["min_dist"], m.CHEST_NEAR_SHOW)
+        self.assertGreater(g.mini["near_t"], 0.0)
+
+    def _set_mini(self, g, **kw):
+        base = {"kind": "chest", "left": 2, "phase": "play",
+                "in_flight": True, "min_dist": 999.0, "near_t": 0.0, "found": False}
+        base.update(kw)
+        g.mini = base
+
+    def test_chest_hints_by_distance(self):
+        g = self._chest(6)
+        self._set_mini(g, left=2, min_dist=10.0)
+        g._chest_after_ball()
+        self.assertEqual(g.msg["text"], "あつい！ その あたり！")
+        self.assertGreaterEqual(g.mini["near_t"], 2.0)
+        self.assertGreater(g.clear_t, -1.0)
+        self.assertEqual(g.medals, 0)
+        self._set_mini(g, left=2, min_dist=50.0)
+        g.msg = None
+        g._chest_after_ball()
+        self.assertEqual(g.msg["text"], "あったかい！ ちかくかも")
+        self.assertEqual(g.mini["near_t"], 0.0)
+        self._set_mini(g, left=2, min_dist=200.0)
+        g.msg = None
+        g._chest_after_ball()
+        self.assertEqual(g.msg["text"], "つめたい！ べつの ところ")
+        self.assertFalse(g.mini["in_flight"])
+        for text in ("あつい！ その あたり！", "あったかい！ ちかくかも",
+                     "つめたい！ べつの ところ"):
+            self.assertLessEqual(m.jp_width(text), 150)
+
+    def test_chest_found_pays_bonus_once(self):
+        g = self._chest(6)
+        before = g.medals
+        tr = g.treasures[0]
+        self.assertTrue(g._find_treasure(tr))
+        self.assertEqual(g.medals, before + m.CHEST_BONUS)
+        self.assertEqual(g.stats["mini_clears"], 1)
+        self.assertEqual(g.stats["bonus"], m.CHEST_BONUS)
+        self.assertEqual(g.clear_title, "あたり！")
+        self.assertEqual(g.clear_label, "たからばこ")
+        self.assertEqual(g.clear_bonus, m.CHEST_BONUS)
+        self.assertGreater(g.clear_t, 0.0)
+        self.assertEqual(g.balls, [])
+        self.assertTrue(tr["found"])
+        self.assertGreater(len(g.particles), 20)
+        # no double payout
+        g._finish_chest(True)
+        self.assertEqual(g.medals, before + m.CHEST_BONUS)
+        self.assertEqual(g.stats["mini_clears"], 1)
+
+    def test_chest_success_via_real_ball(self):
+        g = self._chest(6)
+        tr = g.treasures[0]
+        # roll a ball straight through the chest cell and let the real loop run
+        g.mini["left"] = 3
+        g.mini["in_flight"] = True
+        b = m.Ball(tr["cx"], tr["cy"] - 14.0, 0.0, 90.0)
+        g.balls = [b]
+        for _ in range(30):
+            self.tick()
+            if g.clear_t > 0.0:
+                break
+        self.assertTrue(tr["found"])
+        self.assertGreater(g.clear_t, 0.0)
+        self.assertEqual(g.clear_title, "あたり！")
+        self.assertEqual(g.medals, m.CHEST_BONUS)
+        self.assertEqual(g.balls, [])
+
+    def test_chest_fail_after_last_ball_pays_consolation(self):
+        g = self._chest(6)
+        g.mini["left"] = 0
+        g.mini["in_flight"] = True
+        g.mini["min_dist"] = 300.0
+        g.balls = []
+        g._update_balls(DT)
+        self.assertEqual(g.medals, m.CHEST_CONSOLATION)
+        self.assertEqual(g.clear_title, "おしい！")
+        self.assertEqual(g.clear_label, "さんか")
+        self.assertEqual(g.stats["bonus"], m.CHEST_CONSOLATION)
+        self.assertEqual(g.stats["mini_clears"], 0)
+        self.assertGreater(g.clear_t, 0.0)
+
+    def test_real_three_missed_balls_fail(self):
+        g = self._chest(6)
+        tr = g.treasures[0]
+        # aim at the opposite side of the field every time so the chest is not hit
+        far_x = 20 if tr["cx"] > 90 else 160
+        for _ in range(m.CHEST_BALLS):
+            self.assertLessEqual(g.mini["left"], m.CHEST_BALLS)
+            self.assertTrue(g.drop_ball(far_x))
+            done = False
+            for _ in range(500):
+                self.tick()
+                if g.clear_t > 0.0:
+                    done = True
+                    break
+                if not g.balls:
+                    break
+            if done:
+                break
+        self.assertEqual(g.mini["left"], 0)
+        self.assertTrue(g.clear_t > 0.0 or g.mini.get("found") is False)
+        # either found by chance (in_flight) or failed with the consolation
+        if g.clear_t > 0.0:
+            self.assertIn(g.clear_title, ("あたり！", "おしい！"))
+
+    def test_chest_clear_advances_to_next_normal_stage(self):
+        g = self._chest(6)
+        g._find_treasure(g.treasures[0])
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.mode, "stage")
+        self.assertEqual(g.stage, 7)
+        self.assertEqual(g.best_stage, 7)
+        self.assertEqual(g.msg["text"], "ちか 7 に すすんだよ！")
+        self.assertEqual(g.total_count, sum(n for _, n in m.treasure_counts(7)))
+        self.assertGreater(len(g.magma), 0)
+
+    def test_chest_hints_and_gauge_row(self):
+        g = self._chest(6)
+        self.assertEqual(g._hint(), ("たからばこを さがせ！", m.CREAM))
+        self.assertLessEqual(m.jp_width(g._hint()[0]), 141)
+        g.drop_ball(90)
+        self.assertEqual(g._hint(), ("コロコロ ほってるよ", m.CREAM))
+        self._set_mini(g, left=2)
+        g.balls = []
+        self.tick(int(m.ALLOW_DELAY / DT) + 20)
+        self.assertEqual(g.medals, 0)                     # no allowance in mini-games
+        self.assertEqual(g.stats["allowances"], 0)
+
+    def test_minigame_kind_cycles(self):
+        g = self.start_play()
+        self.assertEqual(g.minigame_kind(3), "catch")
+        self.assertEqual(g.minigame_kind(6), "chest")
+        self.assertEqual(g.minigame_kind(9), "catch")
+        self.assertEqual(g.minigame_kind(12), "chest")
+        self.assertEqual(g.minigame_kind(15), "catch")
+
+    def test_stage_six_clear_starts_chest_minigame(self):
+        g = self.start_play()
+        g.stage = 6
+        g.gen_stage(6)
+        g.jp_gauge = 0
+        clear_layer(g)
+        self.assertGreater(g.clear_t, 0.0)
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.mode, "chest")
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.stage, 6)
+        self.assertEqual(g.mini["kind"], "chest")
+        self.assertEqual(g.msg["text"], "たからばこを さがせ！")
+        self.assertEqual(g.ball_cost(), 0)
+
+
+class CatchMinigameTests(Base):
+    def _catch(self, stage=3):
+        g = self.start_play()
+        g.stage = stage
+        g.gen_stage(stage)
+        g.jp_gauge = 0
+        g.medals = 50
+        g.start_minigame()
+        return g
+
+    def test_stage_three_clear_starts_catch_minigame(self):
+        g = self.start_play()
+        g.stage = 3
+        g.gen_stage(3)
+        g.jp_gauge = 0
+        clear_layer(g)
+        self.tick(int(m.CLEAR_TIME / DT) + 3)
+        self.assertEqual(g.screen, "minigame")
+        self.assertEqual(g.mode, "catch")
+        self.assertEqual(g.mini["kind"], "catch")
+        self.assertEqual(g.mini["phase"], "play")
+        self.assertGreater(g.mini["time"], m.CATCH_TIME - 0.2)
+        self.assertLessEqual(g.mini["time"], m.CATCH_TIME)
+        self.assertEqual(g.mini["score"], 0)
+        self.assertEqual(g.stage, 3)
+
+    def test_items_spawn_and_fall(self):
+        g = self._catch()
+        self.tick(45)
+        items = g.mini["items"]
+        self.assertGreaterEqual(len(items), 1)
+        self.assertLess(g.mini["time"], m.CATCH_TIME)
+        first = items[0]
+        y0 = first["y"]
+        self.tick(10)
+        if first in g.mini["items"]:
+            self.assertGreater(first["y"], y0)
+        kinds = {it["kind"] for it in items}
+        for k in kinds:
+            self.assertIn(k, m.TREASURE_VALUE)
+
+    def test_tap_catches_the_item_under_the_finger(self):
+        g = self._catch()
+        g.mini["items"] = [{"kind": "gem", "value": 3, "x": 90.0, "y": 150.0,
+                            "vy": 50.0, "spin": 0.0}]
+        before = g.medals
+        g.update(DT, Inp(px=103, py=160, pressed=True, held=True))  # ~16px away
+        self.assertEqual(g.mini["items"], [])
+        self.assertEqual(g.mini["score"], 3)
+        self.assertEqual(g.medals, before + 3)
+
+    def test_tap_too_far_away_misses(self):
+        g = self._catch()
+        item = {"kind": "gem", "value": 3, "x": 90.0, "y": 150.0, "vy": 50.0, "spin": 0.0}
+        g.mini["items"] = [item]
+        before = g.medals
+        g.update(DT, Inp(px=30, py=150, pressed=True, held=True))
+        self.assertIn(item, g.mini["items"])
+        self.assertEqual(g.medals, before)
+        self.assertEqual(g.mini["score"], 0)
+
+    def test_keyboard_confirm_catches_the_lowest_item(self):
+        g = self._catch()
+        low = {"kind": "chest", "value": 10, "x": 40.0, "y": 180.0, "vy": 50.0, "spin": 0.0}
+        high = {"kind": "coin", "value": 1, "x": 120.0, "y": 100.0, "vy": 50.0, "spin": 0.0}
+        g.mini["items"] = [high, low]
+        before = g.medals
+        g.update(DT, Inp(confirm=True))
+        self.assertEqual(g.mini["items"], [high])
+        self.assertEqual(g.medals, before + 10)
+
+    def test_catching_uses_treasure_sounds_and_particles(self):
+        g = self._catch()
+        g.sound_on = True
+        px._state["log"].clear()
+        it = {"kind": "bag", "value": 5, "x": 80.0, "y": 120.0}
+        g.mini["items"] = [it]
+        self.assertTrue(g._catch_item(g.mini, it))
+        self.assertIn(("play", 3, m.SND_BAG), px._state["log"])
+        self.assertGreater(len(g.particles), 5)
+        self.assertFalse(g._catch_item(g.mini, it))      # cannot catch twice
+
+    def test_missed_items_are_removed_at_the_ground(self):
+        g = self._catch()
+        it = {"kind": "coin", "value": 1, "x": 80.0, "y": m.CATCH_GROUND_Y - 9.0,
+              "vy": 60.0, "spin": 0.0}
+        g.mini["items"] = [it]
+        before = g.medals
+        g.update(DT, Inp())
+        self.assertEqual(g.mini["items"], [])
+        self.assertEqual(g.medals, before)
+
+    def test_timeout_enters_result_and_then_next_stage(self):
+        g = self._catch()
+        g.mini["score"] = 7
+        g.mini["time"] = 0.01
+        g.mini["items"] = [{"kind": "coin", "value": 1, "x": 80.0, "y": 120.0,
+                            "vy": 50.0, "spin": 0.0}]
+        g.update(DT, Inp())
+        self.assertEqual(g.mini["phase"], "result")
+        self.assertEqual(g.mini["time"], 0.0)
+        self.assertEqual(g.mini["items"], [])
+        self.assertGreater(g.mini["result_t"], 0.0)
+        self.assertEqual(g.screen, "minigame")
+        # during the result screen nothing falls or can be caught
+        g.update(DT, Inp(px=60, py=160, pressed=True, held=True))
+        self.assertEqual(g.screen, "minigame")
+        self.assertGreater(g.mini["result_t"], 0.0)
+        self.tick(int(m.MINI_RESULT_TIME / DT) + 3)
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.mode, "stage")
+        self.assertEqual(g.stage, 4)
+        self.assertEqual(g.best_stage, 4)
+        self.assertEqual(g.theme, m.stage_theme(4))
+        self.assertEqual(g.msg["text"], "ちか 4 に すすんだよ！")
+        self.assertEqual(g.total_count, sum(n for _, n in m.treasure_counts(4)))
+
+    def test_full_round_with_keyboard_catches_everything(self):
+        g = self._catch()
+        before = g.medals
+        caught_value = 0
+        for _ in range(int(m.CATCH_TIME / DT) + 5):
+            if g.mini["phase"] != "play":
+                break
+            g.update(DT, Inp(confirm=True))
+        self.assertEqual(g.mini["phase"], "result")
+        self.assertEqual(g.mini["items"], [])
+        self.assertEqual(g.mini["score"], g.medals - before)
+        self.assertGreater(g.mini["score"], 15)          # about 20 items spawn
+        self.tick(int(m.MINI_RESULT_TIME / DT) + 3)
+        self.assertEqual(g.screen, "play")
+        self.assertEqual(g.stage, 4)
+
+    def test_catch_ignores_world_and_gauge(self):
+        g = self._catch()
+        gauge = g.jp_gauge
+        stage = g.stage
+        g._catch_item(g.mini, {"kind": "chest", "value": 10, "x": 60.0, "y": 100.0})
+        self.assertEqual(g.jp_gauge, gauge)
+        self.assertEqual(g.stage, stage)
+        self.assertEqual(g.stats["jp_clears"], 0)
+        self.assertEqual(g.clear_t, 0.0)
+
+    def test_catch_drawing_smoke(self):
+        g = self._catch()
+        self.tick(20)
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 30)
+        g.mini["phase"] = "result"
+        g.mini["result_t"] = 1.0
+        g.mini["score"] = 12
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 30)
+
+    def test_catch_gauge_row_and_title_texts_fit(self):
+        for s in ("JP！ たからを ほれ！", "たからばこを さがせ！",
+                  "タップして キャッチ！", "おたからキャッチ！",
+                  "JPチャレンジ中！", "たからばこ のこり 3かい"):
+            self.assertLessEqual(m.jp_width(s), 141, s)
+        self.assertLessEqual(m.jp_width("おたからキャッチ！"), 180)
+        self.assertLessEqual(m.jp_width("ゲット +123 まい"), 180)
+        self.assertEqual(len("だいせいこう！") * m.BIG_ADVANCE, 140)
+        self.assertLessEqual(len("ステージクリア！") * m.BIG_ADVANCE, m.WIDTH - 10)
+
+    def test_chest_and_jp_field_drawing_smoke(self):
+        g = self.start_play()
+        g.gen_jp_stage()
+        g.medals = 0
+        g.drop_ball(90)
+        self.tick(15)
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 50)
+        g.gen_chest_stage()
+        g.drop_ball(90)
+        self.tick(12)
+        g.mini["near_t"] = 1.0
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 50)
+        # result banners
+        g._finish_chest(True)
+        self.tick(40)
+        px._state["draws"].clear()
+        g.draw()
+        self.assertGreater(len(px._state["draws"]), 50)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
