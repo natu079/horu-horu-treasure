@@ -1,0 +1,21 @@
+umplus_j10r.bdf — bitmap Japanese font used by HORU HORU TREASURE
+==================================================================
+
+`assets/horuhoru_j10.bdf` is a subset of the M+ BITMAP FONTS, in the Unicode
+"umplus" edition that is bundled with Pyxel's example assets
+(`pyxel/examples/assets/umplus_j10r.bdf`).  Only the characters that appear in
+`main.py` are kept (see `scripts/subset_font.py`).
+
+Original bitmap font (M+ BITMAP FONTS)
+    Copyright (C) 2002-2004 COZ
+    https://github.com/coz-m/MPLUS_FONTS
+
+Original license notice (as shipped with the font):
+
+    This font is a free software.
+    Unlimited permission is granted to use, copy, and distribute it,
+    with or without modification, either commercially and noncommercially.
+    THIS FONT IS PROVIDED "AS IS" WITHOUT WARRANTY.
+
+Unicode conversion: xfonts-umplus (xmisao), using jis2unicode by mona font.
+Merged Latin glyphs: M+ bitmap "fxd" (same license as above).

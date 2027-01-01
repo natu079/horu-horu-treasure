@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyxapp
+*.pyxres
+
+# Local scratch / exported build output
+.scratch/
+release/
+horu-horu-treasure.html
+horu-horu-treasure.pyxapp
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Local save file (desktop build)
+horu_horu_treasure_save.json
